@@ -10,7 +10,7 @@
 2. در صورت تغییر کاربری، `version` در `package.json` را بالا ببر.
 3. commit و push به `main`؛ موفقیت را فقط از خروجی واقعی git اعلام کن.
 4. اجرای Actions را با `gh api repos/EhspGithub/safaryar/actions/runs` دنبال کن.
-5. Artifact با نام `safaryar-apk` را دانلود کن و فایل را به کاربر تحویل بده؛ وضعیت job `device-test` را هم بگو.
+5. Artifact با نام `Safaryar-Android-vX.Y.Z` را دانلود کن و فایل را به کاربر تحویل بده؛ وضعیت job `device-test` را هم بگو.
 
 تغییر بدون درخواست انتشار: اول فایل پیش‌نمایش `dist/index.html` را برای بررسی بفرست و پوش نکن.
 

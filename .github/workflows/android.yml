@@ -13,7 +13,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
-      apk_name: ${{ steps.apk.outputs.name }}
+      artifact: ${{ steps.apk.outputs.artifact }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,13 +36,13 @@ jobs:
             ALIAS=$(echo "$DECODED" | sed -n 1p); PASS=$(echo "$DECODED" | sed -n 2p)
             echo "::add-mask::$PASS"
             echo "$DECODED" | sed -n 3p | base64 -d > "$KS"
-            echo "APK_PREFIX=safaryar" >> "$GITHUB_ENV"
+            echo "APK_PREFIX=Safaryar-Android" >> "$GITHUB_ENV"
           else
             echo "::warning::Secret کلید امضا تنظیم نشده؛ این APK فقط آزمایشی است و نسخهٔ بعدی روی آن نصب نمی‌شود."
             ALIAS=temp; PASS=$(openssl rand -hex 16)
             echo "::add-mask::$PASS"
             keytool -genkeypair -keystore "$KS" -alias temp -keyalg RSA -keysize 2048 -validity 365 -storepass "$PASS" -keypass "$PASS" -dname "CN=Safaryar Test"
-            echo "APK_PREFIX=safaryar-TEST" >> "$GITHUB_ENV"
+            echo "APK_PREFIX=Safaryar-Android-TEST" >> "$GITHUB_ENV"
           fi
           { echo "SAFARYAR_KEYSTORE=$KS"; echo "SAFARYAR_KEYSTORE_PASSWORD=$PASS"; echo "SAFARYAR_KEY_PASSWORD=$PASS"; echo "SAFARYAR_KEY_ALIAS=$ALIAS"; } >> "$GITHUB_ENV"
       - name: ساخت APK امضاشده
@@ -56,16 +56,17 @@ jobs:
         id: apk
         run: |
           V=$(node -p "require('./package.json').version")
-          NAME="$APK_PREFIX-v$V-build${{ github.run_number }}.apk"
+          ARTIFACT="$APK_PREFIX-v$V"
+          NAME="$ARTIFACT.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$NAME"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --verbose --print-certs "$NAME" | head -12
           ls -la "$NAME"
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: safaryar-apk
-          path: safaryar*-v*.apk
+          name: ${{ steps.apk.outputs.artifact }}
+          path: Safaryar-Android*-v*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -76,7 +77,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" safaryar*-v*.apk --title "سفریار $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" Safaryar-Android*-v*.apk --title "سفریار $GITHUB_REF_NAME" --generate-notes
 
   device-test:
     # نصب و اجرای واقعی روی شبیه‌ساز اندروید: ماندگاری داده، ذخیرهٔ PDF و نمای صفحه.
@@ -88,7 +89,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
-        with: { name: safaryar-apk, path: apk }
+        with: { name: "${{ needs.build.outputs.artifact }}", path: apk }
       - uses: actions/download-artifact@v4
         with: { name: safaryar-debug-apk, path: apk-debug }
       - name: فعال‌سازی KVM

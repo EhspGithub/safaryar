@@ -22,6 +22,8 @@ small{font-size:12.5px}.muted{color:var(--mute)}.block{display:block}.grow{flex:
 .topbar h1{font-size:18px;font-weight:700}
 .topbar.home{padding-block-end:12px}
 .topbar h1.brand{font-size:27px;line-height:1.2;font-weight:400;border:2px solid #fff;border-radius:7px;padding:3px 12px 0}
+.ver{margin-inline-start:auto;font-size:11px;color:#CFE2DC;white-space:nowrap}
+.topbar h1{min-width:0}
 .main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .page{padding:16px 16px 92px;display:flex;flex-direction:column;gap:12px}
 

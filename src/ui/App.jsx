@@ -6,7 +6,7 @@ import { PersonForm, ItemForm, TripForm, ParticipantPicker, TripItemsPicker, Exp
 import { Dashboard, Trips, TripDetail, People, PersonDetail, Items, Expenses, Report, More, Settings } from './screens.jsx';
 import { createStore } from '../core/storage.js';
 import { fileSystem, onBack, exitApp } from '../core/platform.js';
-import { emptyState } from '../core/model.js';
+import { toFa } from '../core/format.js';
 import regUrl from '../../node_modules/vazirmatn/fonts/ttf/Vazirmatn-Regular.ttf?inline';
 import boldUrl from '../../node_modules/vazirmatn/fonts/ttf/Vazirmatn-Bold.ttf?inline';
 
@@ -85,6 +85,7 @@ export function App() {
         <header class={`topbar${top.name === 'dashboard' ? ' home' : ''}`}>
           {stack.length > 1 && <button class="icon-btn on-dark" aria-label="بازگشت" onClick={back}><ChevronRight size={26} /></button>}
           <h1 class={top.name === 'dashboard' ? 'brand' : ''}>{title}</h1>
+          <span class="ver">نسخه {toFa(__APP_VERSION__)}</span>
         </header>
         <main ref={mainRef} class="main" key={stack.length + top.name + JSON.stringify(top.params)}><Screen {...top.params} /></main>
         <nav class="tabbar" aria-label="منوی اصلی">
