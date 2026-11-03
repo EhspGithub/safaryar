@@ -1,0 +1,104 @@
+name: ساخت APK سفریار
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      apk_name: ${{ steps.apk.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --legacy-peer-deps
+      - name: تست‌های مالی و خروجی
+        run: npm test
+      - name: ساخت وب و همگام‌سازی اندروید
+        run: npm run sync
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: آماده‌سازی کلید امضا
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SAFARYAR_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret کلید امضا تنظیم نشده؛ راهنما: docs/RELEASE.md"; exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "SAFARYAR_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+      - name: ساخت APK امضاشده
+        working-directory: android
+        env:
+          SAFARYAR_BUILD_NUMBER: ${{ github.run_number }}
+          SAFARYAR_KEYSTORE_PASSWORD: ${{ secrets.SAFARYAR_KEYSTORE_PASSWORD }}
+          SAFARYAR_KEY_ALIAS: ${{ secrets.SAFARYAR_KEY_ALIAS }}
+          SAFARYAR_KEY_PASSWORD: ${{ secrets.SAFARYAR_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease assembleDebug
+      - name: بررسی امضا و نام‌گذاری
+        id: apk
+        run: |
+          V=$(node -p "require('./package.json').version")
+          NAME="safaryar-v$V-build${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$NAME"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose --print-certs "$NAME" | head -12
+          ls -la "$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: safaryar-apk
+          path: safaryar-v*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: safaryar-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: انتشار Release برای برچسب نسخه
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" safaryar-v*.apk --title "سفریار $GITHUB_REF_NAME" --generate-notes
+
+  device-test:
+    # نصب و اجرای واقعی روی شبیه‌ساز اندروید: ماندگاری داده، ذخیرهٔ PDF و نمای صفحه.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: safaryar-apk, path: apk }
+      - uses: actions/download-artifact@v4
+        with: { name: safaryar-debug-apk, path: apk-debug }
+      - name: فعال‌سازی KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: npm i --no-save --legacy-peer-deps playwright-core@1.56.1
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash e2e/device-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-test-output
+          path: device-out/

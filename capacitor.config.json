@@ -1,0 +1,7 @@
+{
+  "appId": "com.safaryar.app",
+  "appName": "سفریار",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false },
+  "plugins": { "SplashScreen": { "launchShowDuration": 600, "backgroundColor": "#0B4F45", "showSpinner": false } }
+}
