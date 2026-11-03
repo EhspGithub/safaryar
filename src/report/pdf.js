@@ -3,7 +3,7 @@
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { money, jDate, jRange, jDateTime, toFa } from '../core/format.js';
-import { STATE_LABEL, FIN_LABEL, WEIGHT_RULE } from './data.js';
+import { WEIGHT_RULE } from './data.js';
 import { STATUS } from '../core/model.js';
 
 const W = 595.28, H = 841.89, M = 36;
@@ -115,21 +115,13 @@ export async function reportPdf(r, fonts, now = Date.now()) {
   table([{ title: 'شرکت‌کنندگان', w: 1 }, { title: 'تعداد هزینه‌ها', w: 1 }, { title: 'بدهکاران', w: 1 }, { title: 'طلبکاران', w: 1 }, { title: 'پرداخت‌های ثبت‌شده', w: 1.5 }, { title: 'باقی‌مانده برای تسویه', w: 1.5 }],
     [[`${toFa(s.participants)} نفر`, toFa(s.expenseCount), `${toFa(s.debtors)} نفر`, `${toFa(s.creditors)} نفر`, money(s.paymentsTotal), money(s.remaining)]]);
 
-  heading('چه کسی به چه کسی پرداخت کند؟');
-  if (r.settlement.length) {
-    table([{ title: 'پرداخت‌کننده', w: 2 }, { title: 'دریافت‌کننده', w: 2 }, { title: 'مبلغ کل', w: 1.5 }, { title: 'پرداخت‌شده', w: 1.5 }, { title: 'مانده', w: 1.5, bold: true }, { title: 'وضعیت', w: 1.2 }],
-      r.settlement.map((t) => [t.from, t.to, money(t.total), money(t.paid), money(t.remaining), STATE_LABEL[t.state]]));
-  } else paragraph('حسابی برای تسویه وجود ندارد.');
-
-  heading('سهم و مانده نهایی افراد');
-  table([{ title: 'نام', w: 2 }, { title: 'تحت مسئولیت', w: 0.9 }, { title: 'سهم هزینه', w: 1.5 }, { title: 'هزینهٔ پرداخت‌شده', w: 1.5 }, { title: 'تسویه پرداختی', w: 1.4 }, { title: 'تسویه دریافتی', w: 1.4 }, { title: 'مانده نهایی', w: 1.8, bold: true }],
-    r.people.map((p) => [p.name, toFa(p.weight), money(p.share), money(p.paid), money(p.sent), money(p.received), p.balance === 0 ? 'تسویه' : [FIN_LABEL[p.status], money(p.balance)]]));
-  paragraph(WEIGHT_RULE);
-
   heading('فهرست هزینه‌ها');
   if (r.expenses.length) {
-    table([{ title: 'ردیف', w: 0.55 }, { title: 'تاریخ', w: 1.25 }, { title: 'عنوان و دسته', w: 2.1 }, { title: 'مبلغ', w: 1.4, bold: true }, { title: 'پرداخت‌کننده', w: 1.4 }, { title: 'افراد مشمول و سهم', w: 3 }],
-      r.expenses.map((e, i) => [toFa(i + 1), jDate(e.date), [e.title, e.category], money(e.amount), e.payer, e.shares.map((x) => `${x.name}: ${money(x.amount)}`)]));
+    table([{ title: 'ردیف', w: 0.6 }, { title: 'تاریخ', w: 1.3 }, { title: 'عنوان', w: 2.4 }, { title: 'دسته', w: 1.5 }, { title: 'مبلغ', w: 1.5, bold: true }, { title: 'پرداخت‌کننده', w: 1.6 }],
+      r.expenses.map((e, i) => [toFa(i + 1), jDate(e.date), e.notes ? [e.title, e.notes] : e.title, e.category, money(e.amount), e.payer]));
+    ensure(26);
+    rtl(`جمع کل هزینه‌ها: ${money(s.total)}`, W - M, y - 12, 11, bold);
+    y -= 20;
   } else paragraph('هزینه‌ای ثبت نشده است.');
   if (r.canceledCount) paragraph(`${toFa(r.canceledCount)} هزینهٔ لغوشده در این گزارش حساب نشده است.`);
 
@@ -138,6 +130,11 @@ export async function reportPdf(r, fonts, now = Date.now()) {
     table([{ title: 'تاریخ', w: 1.3 }, { title: 'پرداخت‌کننده', w: 1.8 }, { title: 'دریافت‌کننده', w: 1.8 }, { title: 'مبلغ', w: 1.5, bold: true }, { title: 'توضیحات', w: 2 }],
       r.payments.map((p) => [jDate(p.date), p.from, p.to, money(p.amount), p.notes || '']));
   } else paragraph('پرداختی ثبت نشده است.');
+
+  heading('سهم هر فرد');
+  table([{ title: 'نام', w: 3 }, { title: 'سهم', w: 2, bold: true }],
+    [...r.people.map((p) => [p.name, money(p.share)]), ['جمع', money(s.total)]]);
+  paragraph(WEIGHT_RULE);
 
   const pages = doc.getPages();
   pages.forEach((pg, i) => {

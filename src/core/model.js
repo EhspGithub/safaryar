@@ -1,7 +1,7 @@
 // مدل داده و عملیات. هر عملیات یک وضعیت جدید می‌سازد یا خطای قابل‌فهم می‌دهد،
 // بنابراین عملیات ناقص هرگز به دادهٔ ذخیره‌شده نمی‌رسد.
 import { MAX_AMOUNT, MAX_WEIGHT } from './finance.js';
-import { norm } from './format.js';
+import { norm, isoToday } from './format.js';
 
 export const SCHEMA_VERSION = 1;
 export const STATUS = { planned: 'برنامه‌ریزی‌شده', active: 'در حال انجام', done: 'پایان‌یافته', canceled: 'لغوشده' };
@@ -113,6 +113,29 @@ export function setTripStatus(s, id, status) {
   if (!STATUS[status]) fail('وضعیت نامعتبر است');
   return { ...s, trips: s.trips.map((t) => (t.id === id ? { ...t, status } : t)) };
 }
+/** حذف کامل سفر همراه با هزینه‌ها و پرداخت‌های همان سفر؛ افراد و تعریف وسایل دست‌نخورده می‌مانند. */
+export function deleteTrip(s, id) {
+  return { ...s, trips: s.trips.filter((t) => t.id !== id), expenses: s.expenses.filter((e) => e.tripId !== id), payments: s.payments.filter((p) => p.tripId !== id) };
+}
+const DAY = 86400000;
+const days = (iso) => Date.parse(`${iso}T00:00:00Z`) / DAY;
+/** فاصلهٔ سفر تا امروز به روز؛ اگر امروز در بازهٔ سفر باشد صفر است. */
+function tripDistance(t, today) {
+  const end = t.endDate || t.startDate;
+  if (today >= t.startDate && today <= end) return 0;
+  return Math.abs(days(t.startDate) - days(today));
+}
+const STATUS_RANK = { active: 0, planned: 1, done: 2, canceled: 3 };
+/** ترتیب نمایش: سفر در جریان، بعد برنامه‌ریزی‌شده با شروع نزدیک‌تر، بعد پایان‌یافته و لغوشده. */
+export function sortTrips(trips, today = isoToday()) {
+  return [...trips].sort((a, b) =>
+    STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+    tripDistance(a, today) - tripDistance(b, today) ||
+    b.startDate.localeCompare(a.startDate));
+}
+/** سفر پیش‌فرض همهٔ منوها؛ سفر لغوشده فقط وقتی انتخاب می‌شود که سفر دیگری نباشد. */
+export const defaultTrip = (trips, today) => sortTrips(trips, today)[0];
+
 const tripOf = (s, id) => must(s.trips.find((t) => t.id === id), 'این سفر پیدا نشد');
 const patchTrip = (s, t) => ({ ...s, trips: replace(s.trips, t) });
 

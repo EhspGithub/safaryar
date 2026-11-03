@@ -91,15 +91,18 @@ await see('۱٬۶۰۰٬۰۰۰ تومان'); await shot('10-trip-expenses'); awai
 
 // تسویه
 await page.getByRole('tab', { name: 'تسویه' }).click();
-const txt = await page.locator('.settle').innerText();
-for (const t of ['رضا احمدی باید به علی حسن‌پور پرداخت کند', '۲۵۰٬۰۰۰', 'محسن محمدی باید به علی حسن‌پور پرداخت کند', '۱۵۰٬۰۰۰']) if (!txt.includes(t)) throw new Error('تسویه نادرست: ' + txt);
 const bal = await page.locator('.person-bal').allInnerTexts();
-if (!bal.join().includes('طلبکار ۴۰۰٬۰۰۰') || !bal.join().includes('بدهکار ۲۵۰٬۰۰۰') || !bal.join().includes('بدهکار ۱۵۰٬۰۰۰')) throw new Error('تراز نادرست');
-ok('نتیجهٔ مرجع در رابط'); await shot('11-settle');
-await btn('ثبت پرداخت').first().click();
+const balText = bal.join(' ').replace(/\s+/g, ' ');
+for (const t of ['طلب ۴۰۰٬۰۰۰', 'بدهی ۲۵۰٬۰۰۰', 'بدهی ۱۵۰٬۰۰۰']) if (!balText.includes(t)) throw new Error('تراز نادرست: ' + balText);
+if (await page.getByText('چه کسی به چه کسی').count()) throw new Error('جدول حذف‌شده هنوز هست');
+ok('نتیجهٔ مرجع در جدول سهم افراد'); await shot('11-settle');
+await page.waitForTimeout(380); await btn('ثبت پرداخت', false).first().click();
+await page.selectOption('[name=fromId]', { label: 'رضا احمدی' }); await page.selectOption('[name=toId]', { label: 'علی حسن‌پور' });
 await page.fill('[name=payAmount]', '100000'); await shot('12-payment'); await tap('ثبت پرداخت');
-await see('پرداخت جزئی'); await see('۱۰۰٬۰۰۰ از ۲۵۰٬۰۰۰');
-ok('پرداخت جزئی'); await page.locator('.main').evaluate((e) => e.scrollTo(0, 240)); await shot('13-partial');
+await page.locator('.sheet').waitFor({ state: 'detached' });
+const after = (await page.locator('.person-bal').allInnerTexts()).join(' ').replace(/\s+/g, ' ');
+if (!after.includes('طلب ۳۰۰٬۰۰۰') || !after.includes('بدهی ۱۵۰٬۰۰۰')) throw new Error('پرداخت مانده را به‌روز نکرد: ' + after);
+ok('پرداخت جزئی مانده را به‌روز کرد'); await page.locator('.main').evaluate((e) => e.scrollTo(0, 240)); await shot('13-partial');
 
 // ماندگاری
 await page.reload(); await see('سفر مریوان');
@@ -128,6 +131,23 @@ await page.evaluate(() => localStorage.clear()); await page.reload(); await see(
 await tap('بیشتر'); await btn('تنظیمات', false).click();
 await page.setInputFiles('[data-restore]', `${OUT}/backup.json`); await see('اطلاعات فعلی جایگزین شود'); await page.locator('.dialog .btn.danger').click();
 await see('سفر مریوان'); ok('پشتیبان و بازیابی');
+
+// سفر پیش‌فرض و حذف سفر
+await tap('بیشتر'); await btn('تنظیمات', false).click();
+await page.waitForTimeout(400); await btn('ساختن سفر نمونه').click(); await see('سفر نمونه ساخته شد');
+await page.getByRole('button', { name: /وضعیت|در حال انجام/ }).first().click(); await page.waitForTimeout(200);
+await tap('خانه');
+if (!(await page.locator('.ticket.big').innerText()).includes('سفر نمونه مریوان')) throw new Error('سفر در جریان پیش‌فرض خانه نیست');
+await tap('هزینه‌ها');
+if (await page.getByLabel('فیلتر سفر').evaluate((e) => e.selectedOptions[0].text) !== 'سفر نمونه مریوان') throw new Error('فیلتر هزینه روی سفر در جریان نیست');
+await tap('گزارش');
+if (await page.locator('[name=reportTrip]').evaluate((e) => e.selectedOptions[0].text) !== 'سفر نمونه مریوان') throw new Error('فیلتر گزارش روی سفر در جریان نیست');
+ok('سفر در جریان پیش‌فرض خانه، هزینه و گزارش است');
+await tap('خانه'); await page.locator('.ticket.big').click();
+await page.locator('.del-trip').click(); await see('حذف همیشگی سفر'); await page.locator('.main').evaluate((e) => e.scrollTo(0, 9999)); await shot('22-delete-trip');
+await page.locator('.dialog .btn.danger').click(); await see('سفر حذف شد');
+if ((await page.locator('.ticket.big').innerText()).includes('سفر نمونه مریوان')) throw new Error('سفر حذف نشد');
+ok('حذف سفر با تأیید');
 
 for (const w of [320, 412]) { await page.setViewportSize({ width: w, height: 760 }); await noOverflow(`${w}px`); }
 if (errors.length) throw new Error('خطای کنسول: ' + errors.join('\n'));

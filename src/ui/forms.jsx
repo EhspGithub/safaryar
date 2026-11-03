@@ -135,13 +135,13 @@ export function TripItemsPicker({ tripId, onClose }) {
   );
 }
 
-const usableTrips = (state) => state.trips.filter((t) => t.status !== 'canceled').sort((a, b) => b.createdAt - a.createdAt);
+const usableTrips = (state) => M.sortTrips(state.trips.filter((t) => t.status !== 'canceled'));
 
 export function ExpenseForm({ id, tripId, onClose }) {
   const { state, act, toast, open, memo } = useApp();
   const old = state.expenses.find((x) => x.id === id);
   const trips = usableTrips(state);
-  const defaultTrip = tripId || memo.current.tripId || trips.find((t) => t.status === 'active')?.id || trips[0]?.id || '';
+  const defaultTrip = tripId || trips[0]?.id || '';
   const fresh = () => ({ title: '', amount: '', date: isoToday(), notes: '', mode: 'all', picked: [] });
   const [f, setF] = useState(old
     ? { tripId: old.tripId, title: old.title, amount: old.amount, categoryId: old.categoryId, payerId: old.payerId, date: old.date, notes: old.notes, mode: 'some', picked: old.beneficiaries.map((b) => b.personId) }

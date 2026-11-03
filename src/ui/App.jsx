@@ -60,6 +60,7 @@ export function App() {
     replaceAll(next) { stateRef.current = next; setState(next); persist(next); setStack([{ name: 'dashboard', params: {} }]); },
     go(name, params = {}) { setStack((s) => [...s, { name, params }]); mainRef.current?.scrollTo(0, 0); },
     open(type, props = {}) { setOverlays((o) => [...o, { type, props, key: ++keyRef.current }]); },
+    leaveTrip(id) { setStack((s) => { const k = s.filter((x) => x.params.id !== id && x.params.tripId !== id); return k.length ? k : [{ name: 'dashboard', params: {} }]; }); },
     loadPdfFonts: async () => ({ regular: decode(regUrl), bold: decode(boldUrl) }),
   };
   const closeTop = () => setOverlays((o) => o.slice(0, -1));

@@ -208,3 +208,37 @@ describe('مدل و یکپارچگی داده', () => {
     expect(M.migrate(JSON.parse(JSON.stringify(setup().s))).people.length).toBe(3);
   });
 });
+
+describe('سفر پیش‌فرض و حذف سفر', () => {
+  const T = (id, status, startDate, endDate = '') => ({ id, status, startDate, endDate });
+  const today = '2026-06-10';
+  it('سفر در جریان اول است، حتی با تاریخ دورتر', () => {
+    expect(M.defaultTrip([T('a', 'planned', '2026-06-11'), T('b', 'active', '2026-01-01')], today).id).toBe('b');
+  });
+  it('بعد از آن، شروع نزدیک‌تر', () => {
+    expect(M.defaultTrip([T('far', 'planned', '2026-09-01'), T('near', 'planned', '2026-06-20'), T('old', 'done', '2026-06-09')], today).id).toBe('near');
+  });
+  it('امروز داخل بازهٔ سفر فاصلهٔ صفر دارد', () => {
+    expect(M.defaultTrip([T('soon', 'planned', '2026-06-11'), T('now', 'planned', '2026-06-01', '2026-06-20')], today).id).toBe('now');
+  });
+  it('لغوشده فقط اگر سفر دیگری نباشد', () => {
+    expect(M.defaultTrip([T('x', 'canceled', today), T('y', 'done', '2020-01-01')], today).id).toBe('y');
+    expect(M.defaultTrip([T('x', 'canceled', today)], today).id).toBe('x');
+    expect(M.defaultTrip([], today)).toBeUndefined();
+  });
+  it('حذف سفر فقط دادهٔ همان سفر را پاک می‌کند', () => {
+    let { s, a, r, t } = setup();
+    s = M.saveTrip(s, { name: 'دوم', destination: 'x', startDate: '2026-06-01' });
+    const t2 = s.trips[1].id;
+    s = M.addParticipants(s, t2, [a, r]);
+    s = M.saveExpense(s, base(t, a, [a, r]));
+    s = M.saveExpense(s, base(t2, a, [a, r]));
+    s = M.savePayment(s, { tripId: t, fromId: r, toId: a, amount: 5, date: '2026-06-02' });
+    s = M.savePayment(s, { tripId: t2, fromId: r, toId: a, amount: 7, date: '2026-06-02' });
+    s = M.deleteTrip(s, t);
+    expect(s.trips.map((x) => x.id)).toEqual([t2]);
+    expect(s.expenses.every((e) => e.tripId === t2)).toBe(true);
+    expect(s.payments.map((p) => p.amount)).toEqual([7]);
+    expect(s.people.length).toBe(3);
+  });
+});

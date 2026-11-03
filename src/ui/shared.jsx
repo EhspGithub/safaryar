@@ -1,9 +1,7 @@
 import { h } from 'preact';
-import { Users, Wallet, ArrowLeft, Check } from 'lucide-preact';
-import { useApp, Balance } from './kit.jsx';
+import { useApp } from './kit.jsx';
 import { money, num, toFa, jRange, jShort } from '../core/format.js';
 import { STATUS, tripExpenses } from '../core/model.js';
-import { STATE_LABEL } from '../report/data.js';
 
 export function tripTotal(state, id) {
   return tripExpenses(state, id).reduce((s, e) => (e.status === 'canceled' ? s : s + e.amount), 0);
@@ -36,50 +34,22 @@ function compactMoney(n) {
 }
 export const fullMoney = money;
 
-export function SettlementList({ report, onPay }) {
-  if (!report.settlement.length) {
-    return <p class="note">{report.expenses.length ? 'همه تسویه هستند؛ پرداختی لازم نیست.' : 'هنوز هزینه‌ای ثبت نشده است.'}</p>;
-  }
-  return (
-    <ul class="settle">
-      {report.settlement.map((t) => (
-        <li class={`stub-row s-${t.state}`} key={`${t.fromId}-${t.toId}`}>
-          <p class="stub-who"><b>{t.from}</b> باید به <b>{t.to}</b> پرداخت کند</p>
-          <div class="stub-mid">
-            {t.state === 'paid'
-              ? <p class="stub-amount done"><Check size={18} strokeWidth={3} /> {money(t.paid)}</p>
-              : <p class="stub-amount">{money(t.remaining)}</p>}
-            {t.state !== 'paid' && onPay && <button class="btn small" onClick={() => onPay(t)}>ثبت پرداخت</button>}
-          </div>
-          <p class="stub-state">
-            {STATE_LABEL[t.state]}
-            {t.state === 'partial' && `؛ ${num(t.paid)} از ${num(t.total)} تومان پرداخت شده`}
-          </p>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
+/** جدول فشردهٔ سهم افراد */
 export function PeopleBalances({ report }) {
   return (
-    <ul class="rows">
+    <div class="share-table" role="table" aria-label="سهم افراد">
+      <div class="st-row st-head" role="row">
+        <span role="columnheader">نام</span><span role="columnheader">سهم</span><span role="columnheader">پرداخت</span><span role="columnheader">مانده</span>
+      </div>
       {report.people.map((p) => (
-        <li key={p.id} class="person-bal">
-          <div class="row-top">
-            <strong>{p.name}{p.left ? ' (خارج‌شده)' : ''}</strong>
-            <Balance value={p.balance} />
-          </div>
-          <dl class="mini">
-            <div><dt>تحت مسئولیت</dt><dd>{toFa(p.weight)}</dd></div>
-            <div><dt>سهم هزینه</dt><dd>{num(p.share)}</dd></div>
-            <div><dt>پرداخت هزینه</dt><dd>{num(p.paid)}</dd></div>
-            <div><dt>تسویه پرداختی</dt><dd>{num(p.sent)}</dd></div>
-            <div><dt>تسویه دریافتی</dt><dd>{num(p.received)}</dd></div>
-          </dl>
-        </li>
+        <div key={p.id} class="st-row person-bal" role="row">
+          <span class="st-name" role="cell">{p.name}{p.weight > 1 && <small> ({toFa(p.weight)} سهم)</small>}{p.left && <small> خارج‌شده</small>}</span>
+          <span role="cell">{num(p.share)}</span>
+          <span role="cell">{num(p.paid)}</span>
+          <span class={`st-bal ${p.status}`} role="cell">{p.status === 'settled' ? 'تسویه' : `${p.status === 'creditor' ? 'طلب' : 'بدهی'} ${num(p.balance)}`}</span>
+        </div>
       ))}
-    </ul>
+    </div>
   );
 }
 

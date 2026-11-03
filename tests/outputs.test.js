@@ -16,8 +16,7 @@ describe('خروجی‌ها', () => {
     const { state, tripId } = sample();
     const r = buildReport(state, tripId);
     expect(r.summary.total).toBe(1600000);
-    expect(r.settlement.map((t) => t.remaining)).toEqual([250000, 150000]);
-    expect(r.summary).toMatchObject({ debtors: 2, creditors: 1, remaining: 400000 });
+        expect(r.summary).toMatchObject({ debtors: 2, creditors: 1, remaining: 400000 });
   });
   it('گزارش HTML مستقل است و سفر دیگر را نمی‌آورد', () => {
     let { state, tripId } = sample();
@@ -30,6 +29,11 @@ describe('خروجی‌ها', () => {
     expect(html).toContain('گزارش مالی سفر');
     expect(html).toContain('۱٬۶۰۰٬۰۰۰ تومان');
     expect(html).not.toContain('هزینهٔ شیراز');
+    expect(html).toContain('پرداخت‌کننده');
+    expect(html).not.toContain('چه کسی به چه کسی');
+    expect(html).not.toContain('مانده نهایی');
+    expect(html).toContain('سهم هر فرد');
+    expect(html).not.toContain('افراد مشمول');
     expect(html).not.toMatch(/<script|https?:\/\//);
   });
   it('HTML ورودی کاربر را امن می‌کند', () => {

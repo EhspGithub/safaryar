@@ -114,14 +114,14 @@ small{font-size:12.5px}.muted{color:var(--mute)}.block{display:block}.grow{flex:
 .tabs button{padding:10px 0;text-align:center;font-weight:500;color:var(--mute);margin-bottom:-2px;border-bottom:3px solid transparent}
 .tabs .on{color:var(--asphalt);font-weight:700;border-color:var(--sign)}
 
-/* ته‌بلیت تسویه */
-.settle{display:flex;flex-direction:column;gap:8px}
-.stub-row{display:flex;flex-direction:column;gap:2px;background:var(--ticket);border-radius:10px;padding:10px 12px;border-inline-start:5px dashed var(--ticket-edge)}
-.stub-row.s-paid{background:#EDF0EE;border-color:var(--rule)}
-.stub-mid{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.stub-who{font-size:14px}.stub-who b{font-weight:700}
-.stub-amount{font:400 23px/1.4 var(--display)}.stub-amount.done{display:flex;gap:4px;align-items:center;color:var(--mute)}
-.stub-state{font-size:12.5px;color:#56523a}
+/* جدول سهم افراد */
+.share-table{background:#fff;border-radius:12px;overflow:hidden;font-size:13.5px}
+.st-row{display:grid;grid-template-columns:minmax(0,1.3fr) .9fr .9fr 1.4fr;gap:5px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--rule)}
+.st-row:last-child{border-bottom:0}
+.st-head{background:#EDF1EE;font-size:12px;font-weight:700;color:var(--mute);padding-block:5px}
+.st-name{font-weight:500;line-height:1.3;overflow-wrap:anywhere}.st-name small{display:block;font-weight:400;font-size:11px;color:var(--mute)}
+.st-bal{font-weight:700;line-height:1.25}
+.st-bal.creditor{color:var(--sign)}.st-bal.debtor{color:var(--debt)}.st-bal.settled{color:var(--mute)}
 
 /* فرم */
 .field{display:flex;flex-direction:column;gap:4px}
@@ -194,6 +194,7 @@ textarea.input{resize:vertical;min-height:64px}
 .rep-head dt{color:#CFE2DC}.rep-head .mini{margin-top:10px}
 .exports{display:grid;grid-template-columns:1fr 1fr;gap:8px}.exports .btn{padding-inline:6px;font-size:14px}.exports .btn:first-child{grid-column:1/-1}
 .add-cat .input{min-height:42px}
+.del-trip{margin-top:20px}
 .version{text-align:center;font-size:12.5px;color:var(--mute);margin-top:12px}
 .splash{height:100vh;height:100dvh;display:grid;place-items:center;background:var(--sign);color:#fff;font-size:44px}
 .fatal{padding:32px 20px;display:flex;flex-direction:column;gap:10px}

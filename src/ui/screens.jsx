@@ -2,7 +2,7 @@ import { h } from 'preact';
 import { useState, useMemo, useRef } from 'preact/hooks';
 import { Plus, Search, Users, Package, ReceiptText as Receipt, FileText, Map as MapIcon, ChevronLeft, Trash2, Share2, Download, Pencil, Archive, Upload, Tag, Settings as Gear, Route, Check } from 'lucide-preact';
 import { useApp, Empty, Check2, Stepper, Select, Chip, DateField, Field, Text, Balance, useOnce } from './kit.jsx';
-import { Ticket, tripTotal, SettlementList, PeopleBalances, ExpenseRoad } from './shared.jsx';
+import { Ticket, tripTotal, PeopleBalances, ExpenseRoad } from './shared.jsx';
 import * as M from '../core/model.js';
 import { buildReport, WEIGHT_RULE } from '../report/data.js';
 import { reportHtml } from '../report/html.js';
@@ -10,10 +10,7 @@ import { saveFile, shareFile } from '../core/platform.js';
 import { addSampleTrip } from '../core/seed.js';
 import { fullName, money, num, norm, toFa, jDate, jRange, jShort, isoToday } from '../core/format.js';
 
-const sortTrips = (list) => {
-  const rank = { active: 0, planned: 1, done: 2, canceled: 3 };
-  return [...list].sort((a, b) => rank[a.status] - rank[b.status] || b.startDate.localeCompare(a.startDate));
-};
+const { sortTrips, defaultTrip } = M;
 const Fab = ({ onClick, label }) => <button class="fab" onClick={onClick}><Plus size={22} strokeWidth={2.6} /> {label}</button>;
 const SearchBox = ({ value, onInput, placeholder }) => (
   <div class="search"><Search size={18} /><input aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput(e.currentTarget.value)} /></div>
@@ -23,7 +20,7 @@ const SearchBox = ({ value, onInput, placeholder }) => (
 export function Dashboard() {
   const { state, open, go } = useApp();
   const trips = sortTrips(state.trips);
-  const hero = trips.find((t) => t.status === 'active') || trips.find((t) => t.status === 'planned') || trips[0];
+  const hero = trips[0];
   const recent = trips.filter((t) => t !== hero && t.status !== 'canceled').slice(0, 3);
   const last = [...state.expenses].filter((e) => e.status !== 'canceled').sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
   const planned = state.trips.filter((t) => t.status === 'planned').length;
@@ -79,7 +76,7 @@ export function Trips() {
 
 const TABS = [['people', 'افراد'], ['items', 'وسایل'], ['expenses', 'هزینه‌ها'], ['settle', 'تسویه']];
 export function TripDetail({ id }) {
-  const { state, act, open, go, toast } = useApp();
+  const { state, act, open, go, toast, leaveTrip } = useApp();
   const [tab, setTab] = useState('expenses');
   const trip = state.trips.find((t) => t.id === id);
   if (!trip) return <div class="page"><Empty title="این سفر پیدا نشد" /></div>;
@@ -113,12 +110,15 @@ export function TripDetail({ id }) {
       {tab === 'items' && <TripItems trip={trip} />}
       {tab === 'expenses' && (expenses.length ? <ExpenseRoad expenses={expenses} /> : <Empty icon={Receipt} title="هزینه‌ای ثبت نشده" body={trip.participants.length ? 'اولین خرج سفر را ثبت کنید.' : 'اول همسفرها را اضافه کنید.'} action={trip.participants.length ? (canceled ? null : 'ثبت هزینه') : 'افزودن فرد به سفر'} onAction={() => (trip.participants.length ? open('expense', { tripId: id }) : open('participants', { tripId: id }))} />)}
       {tab === 'settle' && <>
-        <h2 class="sec">چه کسی به چه کسی پرداخت کند؟</h2>
-        <SettlementList report={report} onPay={(t) => open('payment', { tripId: id, fromId: t.fromId, toId: t.toId, amount: t.remaining })} />
-        <h2 class="sec">بدهکاران و طلبکاران</h2>
+        <h2 class="sec">سهم افراد</h2>
         <PeopleBalances report={report} />
         <PaymentsList report={report} tripId={id} />
       </>}
+      <button class="btn danger-ghost wide del-trip" onClick={() => {
+        const n = M.tripExpenses(state, id).length;
+        const pays = M.tripPayments(state, id).length;
+        open('confirm', { title: `«${trip.name}» حذف شود؟`, body: `این سفر با ${toFa(n)} هزینه و ${toFa(pays)} پرداخت برای همیشه پاک می‌شود و قابل بازگشت نیست. افراد و فهرست وسایل می‌مانند. برای نگه‌داشتن سوابق، سفر را لغو کنید.`, action: 'حذف همیشگی سفر', danger: true, onYes: () => { act((st) => M.deleteTrip(st, id)); leaveTrip(id); toast('سفر حذف شد'); } });
+      }}><Trash2 size={18} /> حذف سفر</button>
     </div>
   );
 }
@@ -281,7 +281,7 @@ export function Items() {
 // ---------- هزینه‌ها
 export function Expenses({ tripId: initial }) {
   const { state, open, go } = useApp();
-  const [f, setF] = useState({ tripId: initial || '', categoryId: '', payerId: '', from: '', to: '', canceled: false });
+  const [f, setF] = useState({ tripId: initial || defaultTrip(state.trips)?.id || '', categoryId: '', payerId: '', from: '', to: '', canceled: false });
   const [limit, setLimit] = useState(60);
   const set = (k) => (v) => { setF((x) => ({ ...x, [k]: v })); setLimit(60); };
   const list = useMemo(() => state.expenses.filter((e) =>
@@ -317,7 +317,8 @@ export function Expenses({ tripId: initial }) {
 export function Report({ tripId: initial }) {
   const { state, open, toast, loadPdfFonts } = useApp();
   const trips = sortTrips(state.trips);
-  const [tripId, setTripId] = useState(initial || trips[0]?.id || '');
+  const [picked, setTripId] = useState(initial || '');
+  const tripId = trips.some((t) => t.id === picked) ? picked : trips[0]?.id || '';
   const [busy, setBusy] = useState('');
   const [sort, setSort] = useState('date');
   const [catF, setCatF] = useState('');
@@ -361,12 +362,10 @@ export function Report({ tripId: initial }) {
         <button class="btn ghost" disabled={!!busy} onClick={run('share', async () => shareFile(`گزارش-${safeName}.pdf`, await makePdf(), 'application/pdf', `گزارش مالی ${r.trip.name}`))}><Share2 size={18} /> {label('share', 'اشتراک PDF')}</button>
         <button class="btn ghost" disabled={!!busy} data-act="html" onClick={run('html', async () => saveFile(`گزارش-${safeName}.html`, reportHtml(r), 'text/html'))}><FileText size={18} /> {label('html', 'گزارش HTML')}</button>
       </div>
-      <h2 class="sec">چه کسی به چه کسی پرداخت کند؟</h2>
-      <SettlementList report={r} onPay={(t) => open('payment', { tripId, fromId: t.fromId, toId: t.toId, amount: t.remaining })} />
-      <PaymentsList report={r} tripId={tripId} />
       <h2 class="sec">سهم افراد</h2>
       <PeopleBalances report={r} />
-      <p class="field-hint">{WEIGHT_RULE}</p>
+      <p class="field-hint">{WEIGHT_RULE} مانده با احتساب پرداخت‌های ثبت‌شده است.</p>
+      <PaymentsList report={r} tripId={tripId} />
       <h2 class="sec">جزئیات هزینه‌ها</h2>
       {r.expenses.length === 0 ? <p class="note">این سفر هنوز هزینه‌ای ندارد.</p> : <>
         <div class="filter-more">

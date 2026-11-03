@@ -1,8 +1,6 @@
-import { computeLedger, settlementStatus, splitAmount, remainingToSettle } from '../core/finance.js';
+import { computeLedger, splitAmount, remainingToSettle } from '../core/finance.js';
 import { fullName } from '../core/format.js';
 
-export const STATE_LABEL = { unpaid: 'پرداخت نشده', partial: 'پرداخت جزئی', paid: 'پرداخت کامل' };
-export const FIN_LABEL = { creditor: 'طلبکار', debtor: 'بدهکار', settled: 'تسویه' };
 export const WEIGHT_RULE = 'سهم هر فرد متناسب با تعداد افراد تحت مسئولیت اوست: فردی با تعداد ۲، در شرایط یکسان دو سهم می‌گیرد.';
 
 /** همهٔ اعداد گزارش از اینجا می‌آید تا صفحهٔ برنامه، HTML و PDF یکسان باشند. فقط دادهٔ همین سفر خوانده می‌شود. */
@@ -34,9 +32,8 @@ export function buildReport(state, tripId) {
       shares: e.beneficiaries.map((b) => ({ id: b.personId, name: name(b.personId), weight: b.weight, amount: shares[b.personId] })),
     };
   });
-  const settlement = settlementStatus(ledger, payments).map((r) => ({ ...r, from: name(r.fromId), to: name(r.toId) }));
   return {
-    trip, people, expenses, settlement,
+    trip, people, expenses,
     payments: [...payments].sort((a, b) => a.date.localeCompare(b.date)).map((p) => ({ ...p, from: name(p.fromId), to: name(p.toId) })),
     canceledCount: allExpenses.length - valid.length,
     summary: {
