@@ -1,92 +1,120 @@
-// اجرای واقعی روی WebView اندروید از طریق پروتکل DevTools.
+// اجرای واقعی روی WebView اندروید با پروتکل DevTools (WebView مدیریت context مرورگر را نمی‌پذیرد، پس اتصال مستقیم است).
 import { execSync } from 'child_process';
-import { chromium } from 'playwright-core';
 import fs from 'fs';
 
 const PKG = 'com.safaryar.app';
 const OUT = 'device-out';
 const adb = (c) => execSync(`adb ${c}`, { encoding: 'utf8' }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const screencap = (n) => fs.writeFileSync(`${OUT}/${n}.png`, execSync('adb exec-out screencap -p', { maxBuffer: 3e7 }));
+const ok = (m) => console.log('✓', m);
+function screencap(n) {
+  const png = execSync('adb exec-out screencap -p', { maxBuffer: 3e7 });
+  fs.writeFileSync(`${OUT}/${n}.png`, png);
+}
 
+class Page {
+  static async open() {
+    const pid = adb(`shell pidof ${PKG}`);
+    adb('forward --remove-all');
+    adb(`forward tcp:9222 localabstract:webview_devtools_remote_${pid}`);
+    await sleep(800);
+    const targets = await (await fetch('http://127.0.0.1:9222/json')).json();
+    const t = targets.find((x) => x.url.includes('localhost'));
+    if (!t) throw new Error('صفحهٔ برنامه پیدا نشد: ' + JSON.stringify(targets));
+    const ws = new WebSocket(t.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    const p = new Page(); p.ws = ws; p.id = 0; p.wait = new Map();
+    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (p.wait.has(m.id)) { p.wait.get(m.id)(m); p.wait.delete(m.id); } };
+    return p;
+  }
+  async eval(expr) {
+    const id = ++this.id;
+    const m = await new Promise((res) => { this.wait.set(id, res); this.ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: expr, awaitPromise: true, returnByValue: true } })); });
+    if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description || 'خطای صفحه');
+    return m.result.result.value;
+  }
+  async waitText(text, ms = 20000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await this.eval(`document.body.innerText.includes(${JSON.stringify(text)})`)) return;
+      await sleep(250);
+    }
+    throw new Error(`متن دیده نشد: ${text}\n` + (await this.eval('document.body.innerText')).slice(0, 800));
+  }
+  async tap(text) {
+    await sleep(400);
+    const done = await this.eval(`(()=>{const b=[...document.querySelectorAll('button')].filter(x=>x.innerText.trim()===${JSON.stringify(text)}||x.innerText.trim().startsWith(${JSON.stringify(text)}));const e=b[b.length-1];if(e){e.click();return true}return false})()`);
+    if (!done) throw new Error(`دکمه پیدا نشد: ${text}`);
+    await sleep(300);
+  }
+  close() { this.ws.close(); }
+}
 async function launch() {
   adb(`shell monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`);
-  await sleep(9000);
-  const pid = adb(`shell pidof ${PKG}`);
-  adb('forward --remove-all');
-  adb(`forward tcp:9222 localabstract:webview_devtools_remote_${pid}`);
-  await sleep(1000);
-  const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
-  const page = browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes('localhost'));
-  if (!page) throw new Error('صفحهٔ برنامه پیدا نشد');
-  return { browser, page };
+  await sleep(8000);
+  return Page.open();
 }
-const ok = (m) => console.log('✓', m);
 
-let { browser, page } = await launch();
-const native = await page.evaluate(() => window.Capacitor?.isNativePlatform?.());
-if (!native) throw new Error('پل بومی فعال نیست');
-ok('برنامه روی اندروید با پل بومی بالا آمد');
-const ua = await page.evaluate(() => navigator.userAgent);
-console.log(ua);
-await page.getByRole('button', { name: 'ایجاد اولین سفر' }).waitFor({ timeout: 15000 });
+fs.mkdirSync(OUT, { recursive: true });
+let page = await launch();
+if (!(await page.eval('window.Capacitor?.isNativePlatform?.()'))) throw new Error('پل بومی فعال نیست');
+ok('برنامه با پل بومی بالا آمد');
+console.log(await page.eval('navigator.userAgent'));
+await page.waitText('ایجاد اولین سفر');
 screencap('01-first-run');
-const insets = await page.evaluate(() => {
-  const r = (s) => document.querySelector(s).getBoundingClientRect();
-  return { top: r('.topbar h1').top, tabBottom: r('.tabbar').bottom, h: innerHeight, w: document.documentElement.scrollWidth - innerWidth };
-});
-console.log('layout', JSON.stringify(insets));
-if (insets.w > 0) throw new Error('اسکرول افقی');
+const layout = await page.eval(`JSON.stringify((()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return {brandTop:r('.topbar h1').top,tabBottom:r('.tabbar').bottom,h:innerHeight,overflow:document.documentElement.scrollWidth-innerWidth,sa:getComputedStyle(document.querySelector('.topbar')).paddingTop}})())`);
+console.log('layout', layout);
+if (JSON.parse(layout).overflow > 0) throw new Error('اسکرول افقی');
+if (JSON.parse(layout).tabBottom > JSON.parse(layout).h + 1) throw new Error('نوار پایین بیرون از صفحه است');
 
-// ساخت داده با عملیات واقعی و نوشتن در فایل
-await page.getByRole('button', { name: 'بیشتر', exact: true }).click();
-await page.getByRole('button', { name: /تنظیمات/ }).click();
-await page.getByRole('button', { name: 'ساختن سفر نمونه' }).click();
-await page.getByText('۱٬۶۰۰٬۰۰۰ تومان').first().waitFor();
+await page.tap('بیشتر');
+await page.tap('تنظیمات');
+await page.tap('ساختن سفر نمونه');
+await page.waitText('۱٬۶۰۰٬۰۰۰ تومان');
 screencap('02-trip');
 await sleep(1500);
-ok('سفر نمونه ثبت شد');
+ok('سفر نمونه در فایل برنامه ثبت شد');
 
-// گزارش و PDF واقعی در حافظهٔ گوشی
-await page.getByRole('button', { name: 'گزارش', exact: true }).last().click();
-await page.locator('[data-act=pdf]').waitFor();
+await page.tap('گزارش');
+await page.waitText('دریافت PDF');
 screencap('03-report');
-await page.locator('[data-act=pdf]').click();
-await page.getByText('Documents/Safaryar').waitFor({ timeout: 20000 });
+await page.eval(`document.querySelector('[data-act=pdf]').click()`);
+await page.waitText('Documents/Safaryar');
 await sleep(800);
 const files = adb('shell ls /storage/emulated/0/Documents/Safaryar/');
 console.log(files);
 const name = files.split('\n').find((f) => f.endsWith('.pdf'));
 if (!name) throw new Error('PDF در حافظه پیدا نشد');
 adb(`pull "/storage/emulated/0/Documents/Safaryar/${name}" ${OUT}/report.pdf`);
-if (fs.readFileSync(`${OUT}/report.pdf`).subarray(0, 5).toString() !== '%PDF-') throw new Error('فایل PDF نامعتبر است');
-ok('PDF در Documents/Safaryar ذخیره شد');
+const pdf = fs.readFileSync(`${OUT}/report.pdf`);
+if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new Error('فایل PDF نامعتبر است');
+ok(`PDF واقعی ذخیره شد (${pdf.length} بایت)`);
 screencap('04-pdf-saved');
 
-// بازکردن کامل برنامه و بررسی ماندگاری
-await browser.close();
+page.close();
 adb(`shell am force-stop ${PKG}`);
 await sleep(1500);
-({ browser, page } = await launch());
-await page.getByText('سفر نمونه مریوان').first().waitFor({ timeout: 15000 });
-await page.getByRole('button', { name: 'گزارش', exact: true }).last().click();
-await page.getByText('۱٬۶۰۰٬۰۰۰ تومان').first().waitFor();
+page = await launch();
+await page.waitText('سفر نمونه مریوان');
+await page.tap('گزارش');
+await page.waitText('۱٬۶۰۰٬۰۰۰ تومان');
 screencap('05-after-restart');
 ok('داده پس از بستن کامل برنامه ماند');
 
-// دکمهٔ بازگشت گوشی
 adb('shell input keyevent 4');
-await sleep(1000);
-await page.getByText('سفر نمونه مریوان').first().waitFor();
-const stillAlive = adb(`shell pidof ${PKG}`);
-if (!stillAlive) throw new Error('دکمهٔ بازگشت برنامه را بست');
-ok('دکمهٔ بازگشت به داشبورد برگشت');
+await sleep(1200);
+await page.waitText('آخرین هزینه‌ها');
+if (!adb(`shell pidof ${PKG}`)) throw new Error('دکمهٔ بازگشت برنامه را بست');
+ok('دکمهٔ بازگشت گوشی به داشبورد برگشت');
 
-// صفحه‌کلید: فرم هزینه باید بالای صفحه‌کلید دیده شود
-await page.getByRole('button', { name: 'ثبت هزینه' }).first().click();
-await page.locator('[name=title]').click();
-await sleep(2000);
+await page.tap('ثبت هزینه');
+await page.waitText('عنوان هزینه');
+await page.eval(`document.querySelector('[name=title]').focus()`);
+adb('shell input keyevent 62');
+await sleep(2500);
+const kb = await page.eval(`JSON.stringify({h:innerHeight,foot:document.querySelector('.sheet-foot').getBoundingClientRect().bottom,vv:visualViewport.height})`);
+console.log('keyboard', kb);
 screencap('06-keyboard');
-await browser.close();
+page.close();
 console.log('آزمون دستگاه موفق بود');
 process.exit(0);
