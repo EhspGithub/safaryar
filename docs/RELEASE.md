@@ -30,20 +30,14 @@
 
 ## کلید امضا
 
-برای نصب به‌روزرسانی روی نسخهٔ قبلی، همهٔ نسخه‌ها باید با یک کلید امضا شوند. کلید در مخزن نیست و این Secretها در تنظیمات GitHub قرار دارند:
+برای نصب به‌روزرسانی روی نسخهٔ قبلی، همهٔ نسخه‌ها باید با یک کلید امضا شوند. کلید در مخزن نیست و فقط در Secret با نام `SAFARYAR_SIGNING` قرار دارد. اگر این Secret نباشد، Actions یک APK آزمایشی با نام `safaryar-TEST` می‌سازد که نسخهٔ بعدی روی آن نصب نمی‌شود.
 
-- `SAFARYAR_KEYSTORE_BASE64`
-- `SAFARYAR_KEYSTORE_PASSWORD`
-- `SAFARYAR_KEY_ALIAS`
-- `SAFARYAR_KEY_PASSWORD`
+**یک نسخه از فایل کلید و گذرواژه را جای امنی نگه دارید.** با گم‌شدن کلید، نسخهٔ جدید فقط پس از حذف نسخهٔ قبلی نصب می‌شود و اطلاعات داخل برنامه پاک می‌شود.
 
-**یک نسخه از فایل کلید و گذرواژه‌ها را جای امنی نگه دارید.** با گم‌شدن کلید، نسخهٔ جدید فقط پس از حذف نسخهٔ قبلی نصب می‌شود و اطلاعات داخل برنامه پاک می‌شود.
-
-ساخت کلید جدید (فقط اگر کلیدی ندارید):
+مقدار Secret، base64 سه خط است: alias، گذرواژه و base64 فایل کلید.
 
 ```bash
-keytool -genkeypair -v -keystore safaryar.keystore -alias safaryar -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 safaryar.keystore | gh secret set SAFARYAR_KEYSTORE_BASE64
+printf '%s\n%s\n%s\n' safaryar 'PASSWORD' "$(base64 -w0 safaryar-release.keystore)" | base64 -w0
 ```
 
 ## ساخت دستی روی رایانه

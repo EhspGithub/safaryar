@@ -27,20 +27,28 @@ jobs:
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - name: آماده‌سازی کلید امضا
         env:
-          KEYSTORE_BASE64: ${{ secrets.SAFARYAR_KEYSTORE_BASE64 }}
+          SIGNING: ${{ secrets.SAFARYAR_SIGNING }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Secret کلید امضا تنظیم نشده؛ راهنما: docs/RELEASE.md"; exit 1
+          KS="$RUNNER_TEMP/release.keystore"
+          if [ -n "$SIGNING" ]; then
+            # قالب Secret: سه خط base64؛ alias، گذرواژه، فایل کلید
+            DECODED=$(echo "$SIGNING" | base64 -d)
+            ALIAS=$(echo "$DECODED" | sed -n 1p); PASS=$(echo "$DECODED" | sed -n 2p)
+            echo "::add-mask::$PASS"
+            echo "$DECODED" | sed -n 3p | base64 -d > "$KS"
+            echo "APK_PREFIX=safaryar" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret کلید امضا تنظیم نشده؛ این APK فقط آزمایشی است و نسخهٔ بعدی روی آن نصب نمی‌شود."
+            ALIAS=temp; PASS=$(openssl rand -hex 16)
+            echo "::add-mask::$PASS"
+            keytool -genkeypair -keystore "$KS" -alias temp -keyalg RSA -keysize 2048 -validity 365 -storepass "$PASS" -keypass "$PASS" -dname "CN=Safaryar Test"
+            echo "APK_PREFIX=safaryar-TEST" >> "$GITHUB_ENV"
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          echo "SAFARYAR_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          { echo "SAFARYAR_KEYSTORE=$KS"; echo "SAFARYAR_KEYSTORE_PASSWORD=$PASS"; echo "SAFARYAR_KEY_PASSWORD=$PASS"; echo "SAFARYAR_KEY_ALIAS=$ALIAS"; } >> "$GITHUB_ENV"
       - name: ساخت APK امضاشده
         working-directory: android
         env:
           SAFARYAR_BUILD_NUMBER: ${{ github.run_number }}
-          SAFARYAR_KEYSTORE_PASSWORD: ${{ secrets.SAFARYAR_KEYSTORE_PASSWORD }}
-          SAFARYAR_KEY_ALIAS: ${{ secrets.SAFARYAR_KEY_ALIAS }}
-          SAFARYAR_KEY_PASSWORD: ${{ secrets.SAFARYAR_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease assembleDebug
@@ -48,7 +56,7 @@ jobs:
         id: apk
         run: |
           V=$(node -p "require('./package.json').version")
-          NAME="safaryar-v$V-build${{ github.run_number }}.apk"
+          NAME="$APK_PREFIX-v$V-build${{ github.run_number }}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$NAME"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --verbose --print-certs "$NAME" | head -12
@@ -57,7 +65,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: safaryar-apk
-          path: safaryar-v*.apk
+          path: safaryar*-v*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -68,7 +76,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" safaryar-v*.apk --title "سفریار $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" safaryar*-v*.apk --title "سفریار $GITHUB_REF_NAME" --generate-notes
 
   device-test:
     # نصب و اجرای واقعی روی شبیه‌ساز اندروید: ماندگاری داده، ذخیرهٔ PDF و نمای صفحه.
