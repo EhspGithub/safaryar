@@ -67,14 +67,15 @@ fs.mkdirSync(OUT, { recursive: true });
 const SHARED = '/storage/emulated/0/Documents/Safaryar';
 /** لمس واقعی با adb؛ انتخاب فایل در WebView فقط با لمس کاربر باز می‌شود. مختصات از درخت دسترس‌پذیری گرفته می‌شود. */
 async function realTap(p, text) {
-  await p.eval(`[...document.querySelectorAll('button')].find(x=>x.innerText.includes(${JSON.stringify(text)})).scrollIntoView({block:'center'})`);
+  const r = JSON.parse(await p.eval(`(()=>{const e=[...document.querySelectorAll('button')].find(x=>x.innerText.includes(${JSON.stringify(text)}));e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2,d:devicePixelRatio})})()`));
   await sleep(800);
+  const again = JSON.parse(await p.eval(`(()=>{const e=[...document.querySelectorAll('button')].find(x=>x.innerText.includes(${JSON.stringify(text)}));const b=e.getBoundingClientRect();return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2,d:devicePixelRatio})})()`));
   adb('shell uiautomator dump /sdcard/ui.xml');
   const xml = adb('exec-out cat /sdcard/ui.xml');
-  const node = xml.split('<node').find((n) => n.includes(text) && /bounds="/.test(n));
-  if (!node) throw new Error(`در نمای دستگاه پیدا نشد: ${text}`);
-  const [, a, b, c, d] = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).map(Number);
-  adb(`shell input tap ${Math.round((a + c) / 2)} ${Math.round((b + d) / 2)}`);
+  const node = xml.split('<node').find((n) => n.includes('android.webkit.WebView'));
+  if (!node) throw new Error('WebView در نمای دستگاه پیدا نشد');
+  const [, left, top] = node.match(/bounds="\[(\d+),(\d+)\]/).map(Number);
+  adb(`shell input tap ${Math.round(left + again.x * r.d)} ${Math.round(top + again.y * r.d)}`);
 }
 const focus = () => adb('shell dumpsys window | grep -E "mCurrentFocus" || true').split('\n')[0].trim();
 const toast = (p) => p.eval(`document.querySelector('.toast')?.innerText || ''`);
