@@ -102,9 +102,18 @@ await page.waitText('۱٬۶۰۰٬۰۰۰ تومان');
 screencap('05-after-restart');
 ok('داده پس از بستن کامل برنامه ماند');
 
-adb('shell input keyevent 4');
-await sleep(1200);
-await page.waitText('آخرین هزینه‌ها');
+// اگر پنجرهٔ سیستمی جلوی برنامه باشد، کلید بازگشت به آن می‌رسد؛ پس پنجرهٔ فعال ثبت می‌شود تا علت معلوم باشد.
+const focus = () => adb('shell dumpsys window | grep -E "mCurrentFocus" || true').split('\n')[0].trim();
+let backed = false;
+for (let i = 1; i <= 3 && !backed; i++) {
+  const before = focus();
+  adb('shell input keyevent 4');
+  await sleep(2500);
+  backed = await page.eval(`document.body.innerText.includes('آخرین هزینه‌ها')`);
+  console.log(`back ${i}: ${backed ? 'worked' : 'no change'}; focus=${before}`);
+  if (!backed && !before.includes(PKG)) adb('shell am start -n com.safaryar.app/.MainActivity');
+}
+if (!backed) throw new Error('دکمهٔ بازگشت کار نکرد');
 if (!adb(`shell pidof ${PKG}`)) throw new Error('دکمهٔ بازگشت برنامه را بست');
 ok('دکمهٔ بازگشت گوشی به داشبورد برگشت');
 
