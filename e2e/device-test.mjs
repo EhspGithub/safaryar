@@ -24,6 +24,7 @@ class Page {
     const ws = new WebSocket(t.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
     const p = new Page(); p.ws = ws; p.id = 0; p.wait = new Map();
+    ws.onclose = () => { for (const r of p.wait.values()) r({ result: { exceptionDetails: { exception: { description: 'اتصال به WebView قطع شد؛ برنامه یا شبیه‌ساز از کار افتاد' } } } }); p.wait.clear(); };
     ws.onmessage = (e) => { const m = JSON.parse(e.data); if (p.wait.has(m.id)) { p.wait.get(m.id)(m); p.wait.delete(m.id); } };
     return p;
   }
