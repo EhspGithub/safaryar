@@ -17,10 +17,17 @@ class Page {
     const pid = adb(`shell pidof ${PKG}`);
     adb('forward --remove-all');
     adb(`forward tcp:9222 localabstract:webview_devtools_remote_${pid}`);
-    await sleep(800);
-    const targets = await (await fetch('http://127.0.0.1:9222/json')).json();
-    const t = targets.find((x) => x.url.includes('localhost'));
-    if (!t) throw new Error('صفحهٔ برنامه پیدا نشد: ' + JSON.stringify(targets));
+    // سوکت DevTools کمی بعد از بالا آمدن WebView آماده می‌شود.
+    let t, last;
+    for (let i = 0; i < 40 && !t; i++) {
+      await sleep(1000);
+      try {
+        const targets = await (await fetch('http://127.0.0.1:9222/json')).json();
+        t = targets.find((x) => x.url.includes('localhost'));
+        last = targets;
+      } catch (e) { last = e.message; }
+    }
+    if (!t) throw new Error('صفحهٔ برنامه پیدا نشد: ' + JSON.stringify(last));
     const ws = new WebSocket(t.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
     const p = new Page(); p.ws = ws; p.id = 0; p.wait = new Map();
@@ -58,6 +65,17 @@ async function launch() {
 
 fs.mkdirSync(OUT, { recursive: true });
 const SHARED = '/storage/emulated/0/Documents/Safaryar';
+/** لمس واقعی با adb؛ انتخاب فایل در WebView فقط با لمس کاربر باز می‌شود. مختصات از درخت دسترس‌پذیری گرفته می‌شود. */
+async function realTap(p, text) {
+  await p.eval(`[...document.querySelectorAll('button')].find(x=>x.innerText.includes(${JSON.stringify(text)})).scrollIntoView({block:'center'})`);
+  await sleep(800);
+  adb('shell uiautomator dump /sdcard/ui.xml');
+  const xml = adb('exec-out cat /sdcard/ui.xml');
+  const node = xml.split('<node').find((n) => n.includes(text) && /bounds="/.test(n));
+  if (!node) throw new Error(`در نمای دستگاه پیدا نشد: ${text}`);
+  const [, a, b, c, d] = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).map(Number);
+  adb(`shell input tap ${Math.round((a + c) / 2)} ${Math.round((b + d) / 2)}`);
+}
 const focus = () => adb('shell dumpsys window | grep -E "mCurrentFocus" || true').split('\n')[0].trim();
 const toast = (p) => p.eval(`document.querySelector('.toast')?.innerText || ''`);
 
@@ -117,7 +135,7 @@ await expectChooser('backup', () => page.tap('ارسال پشتیبان'));
 ok('منوی اشتراک پشتیبان باز شد');
 
 // بازیابی: پنجرهٔ انتخاب فایل باید باز شود و برنامه پس از بازگشت سالم بماند
-await page.tap('بازیابی پشتیبان');
+await realTap(page, 'بازیابی پشتیبان');
 await sleep(3500);
 const picker = focus();
 console.log('restore window:', picker);
