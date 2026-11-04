@@ -70,7 +70,7 @@ async function realTap(p, text) {
   const r = JSON.parse(await p.eval(`(()=>{const e=[...document.querySelectorAll('button')].find(x=>x.innerText.includes(${JSON.stringify(text)}));e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2,d:devicePixelRatio})})()`));
   await sleep(800);
   const again = JSON.parse(await p.eval(`(()=>{const e=[...document.querySelectorAll('button')].find(x=>x.innerText.includes(${JSON.stringify(text)}));const b=e.getBoundingClientRect();return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2,d:devicePixelRatio})})()`));
-  adb('shell uiautomator dump /sdcard/ui.xml');
+  try { adb('shell uiautomator dump /sdcard/ui.xml'); } catch (e) { if (!String(e.stdout).includes('dumped')) throw e; }
   const xml = adb('exec-out cat /sdcard/ui.xml');
   const node = xml.split('<node').find((n) => n.includes('android.webkit.WebView'));
   if (!node) throw new Error('WebView در نمای دستگاه پیدا نشد');
