@@ -1,6 +1,6 @@
 // ذخیرهٔ پایدار: کل وضعیت یک فایل JSON است و نوشتن مرحله‌ای انجام می‌شود
 // (موقت، نسخهٔ قبلی، جایگزینی) تا قطع برق یا بستن برنامه دادهٔ قبلی را خراب نکند.
-import { emptyState, migrate } from './model.js';
+import { emptyState, migrate, seedItems } from './model.js';
 
 const MAIN = 'safaryar.json', BAK = 'safaryar.bak.json', TMP = 'safaryar.tmp.json';
 
@@ -14,7 +14,8 @@ export function createStore(fs) {
       return text ? migrate(JSON.parse(text)) : null;
     } catch { return null; }
   }
-  async function load() {
+  const load = async () => { const r = await loadRaw(); return { ...r, state: seedItems(r.state) }; };
+  async function loadRaw() {
     const main = await fs.read(MAIN).catch(() => null);
     if (!main) {
       // فایل اصلی نیست: شاید نوشتن قبلی نیمه‌کاره مانده باشد.

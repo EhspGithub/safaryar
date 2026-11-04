@@ -90,3 +90,25 @@ describe('ذخیره‌سازی', () => {
     await expect(createStore(memFs({}, 'safaryar.tmp.json')).save(s1())).rejects.toThrow('disk');
   });
 });
+
+describe('فهرست آماده وسایل', () => {
+  it('در اجرای اول اضافه می‌شود', async () => {
+    const { state } = await createStore(memFs()).load();
+    expect(state.items.length).toBe(M.STARTER_ITEMS.length);
+    expect(state.items.some((i) => i.name === 'چسب زخم')).toBe(true);
+    expect(new Set(state.items.map((i) => i.name)).size).toBe(state.items.length);
+  });
+  it('به دادهٔ قبلی اضافه می‌شود و وسیلهٔ موجود تکرار نمی‌شود', async () => {
+    const old = M.saveItem(M.emptyState(), { name: 'چادر', defaultQty: 5 });
+    const { state } = await createStore(memFs({ 'safaryar.json': JSON.stringify(old) })).load();
+    expect(state.items.filter((i) => i.name === 'چادر')).toEqual([expect.objectContaining({ defaultQty: 5 })]);
+    expect(state.items.length).toBe(M.STARTER_ITEMS.length);
+  });
+  it('وسیلهٔ حذف‌شده برنمی‌گردد', async () => {
+    const f = memFs(); const st = createStore(f);
+    let { state } = await st.load();
+    state = M.removeItem(state, state.items[0].id);
+    await st.save(state);
+    expect((await createStore(f).load()).state.items.length).toBe(M.STARTER_ITEMS.length - 1);
+  });
+});

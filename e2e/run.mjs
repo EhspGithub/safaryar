@@ -55,7 +55,6 @@ await shot('07-trip-people');
 
 // وسایل
 await page.getByRole('tab', { name: 'وسایل' }).click(); await tap('افزودن وسیله', false);
-await tap('افزودن وسایل پیشنهادی');
 await page.getByRole('checkbox', { name: /چادر/ }).click(); await page.getByRole('checkbox', { name: /پاوربانک/ }).click();
 await tap('افزودن ۲ وسیله', false); await page.getByRole('checkbox', { name: 'چادر' }).click();
 await see('۱ از ۲ وسیله تهیه شده'); await shot('08-trip-items'); ok('وسایل سفر و وضعیت تهیه');
