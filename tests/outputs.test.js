@@ -7,6 +7,7 @@ import { addSampleTrip } from '../src/core/seed.js';
 import { buildReport } from '../src/report/data.js';
 import { reportHtml } from '../src/report/html.js';
 import { reportPdf } from '../src/report/pdf.js';
+import { FUND, computeLedger, suggestSettlement } from '../src/core/finance.js';
 
 const fonts = { regular: fs.readFileSync('node_modules/vazirmatn/fonts/ttf/Vazirmatn-Regular.ttf'), bold: fs.readFileSync('node_modules/vazirmatn/fonts/ttf/Vazirmatn-Bold.ttf') };
 const sample = () => addSampleTrip(M.emptyState());
@@ -110,5 +111,120 @@ describe('فهرست آماده وسایل', () => {
     state = M.removeItem(state, state.items[0].id);
     await st.save(state);
     expect((await createStore(f).load()).state.items.length).toBe(M.STARTER_ITEMS.length - 1);
+  });
+});
+
+describe('کارت مادر: سناریوی ۹ نفره', () => {
+  function trip9() {
+    let s = M.emptyState();
+    for (let i = 1; i <= 9; i++) s = M.savePerson(s, { firstName: `نفر${i}`, lastName: 'تست', weight: 1 });
+    const ids = s.people.map((p) => p.id);
+    s = M.saveTrip(s, { name: 'نه نفره', destination: 'x', startDate: '2026-06-01' });
+    const t = s.trips[0].id;
+    s = M.addParticipants(s, t, ids);
+    return { s, ids, t };
+  }
+  const exp = (t, payerId, amount, ids) => ({ tripId: t, title: 'هزینه', categoryId: 'cat_1', amount, payerId, date: '2026-06-02', beneficiaryIds: ids });
+  const dep = (t, id, amount) => ({ tripId: t, fromId: id, toId: FUND, amount, date: '2026-06-01' });
+  // چهار نفر هر کدام ۹۰۰ هزار به کارت؛ ۲٬۷۰۰٬۰۰۰ از کارت و ۹۰۰٬۰۰۰ از کارت نفر پنجم برای همه
+  function full() {
+    let { s, ids, t } = trip9();
+    for (const id of ids.slice(0, 4)) s = M.savePayment(s, dep(t, id, 900000));
+    s = M.saveExpense(s, exp(t, FUND, 2700000, ids));
+    s = M.saveExpense(s, exp(t, ids[4], 900000, ids));
+    return { s, ids, t };
+  }
+  const row = (r, id) => r.people.find((p) => p.id === id);
+  it('واریز از سهم کم می‌شود و هزینهٔ سفر حساب نمی‌شود', () => {
+    const { s, ids, t } = full();
+    const r = buildReport(s, t);
+    expect(r.summary.total).toBe(3600000);
+    expect(row(r, ids[0])).toMatchObject({ share: 400000, paid: 0, deposit: 900000, balance: 500000, status: 'creditor' });
+    expect(row(r, ids[4])).toMatchObject({ share: 400000, paid: 900000, deposit: 0, balance: 500000 });
+    expect(row(r, ids[8])).toMatchObject({ share: 400000, paid: 0, deposit: 0, balance: -400000, status: 'debtor' });
+    expect(r.people.length).toBe(9);
+    expect(r.summary).toMatchObject({ creditors: 5, debtors: 4 });
+  });
+  it('موجودی کارت و تراز صفر', () => {
+    const { s, t } = full();
+    const r = buildReport(s, t);
+    expect(r.fund).toMatchObject({ deposits: 3600000, spent: 2700000, refunds: 0, balance: 900000 });
+    expect(r.people.reduce((a, p) => a + p.balance, 0)).toBe(r.fund.balance);
+    expect(r.people.reduce((a, p) => a + p.share, 0)).toBe(r.summary.total);
+    const l = computeLedger(s.expenses, s.payments);
+    expect(Object.values(l.rows).reduce((a, x) => a + x.balance, 0)).toBe(0);
+    expect(r.summary.paymentsTotal).toBe(0);
+  });
+  it('پس از اجرای تسویه و برگشت از کارت همه صفر می‌شوند', () => {
+    let { s, ids, t } = full();
+    const bal = Object.fromEntries(Object.values(computeLedger(s.expenses, s.payments).rows).map((x) => [x.personId, x.balance]));
+    for (const tr of suggestSettlement(bal)) s = M.savePayment(s, { tripId: t, fromId: tr.fromId, toId: tr.toId, amount: tr.amount, date: '2026-06-05' });
+    const r = buildReport(s, t);
+    expect(r.people.every((p) => p.balance === 0)).toBe(true);
+    expect(r.fund.balance).toBe(0);
+    expect(r.summary.remaining).toBe(0);
+    expect(ids.length).toBe(9);
+  });
+  it('برگشت از کارت طلب را کم می‌کند', () => {
+    let { s, ids, t } = full();
+    s = M.savePayment(s, { tripId: t, fromId: FUND, toId: ids[0], amount: 500000, date: '2026-06-05' });
+    const r = buildReport(s, t);
+    expect(row(r, ids[0])).toMatchObject({ deposit: 400000, balance: 0, status: 'settled' });
+    expect(r.fund).toMatchObject({ refunds: 500000, balance: 400000 });
+  });
+  it('لغو واریز و لغو هزینهٔ کارت', () => {
+    let { s, ids, t } = full();
+    const payId = s.payments[0].id;
+    const expId = s.expenses[0].id;
+    s = M.setPaymentStatus(s, payId, 'canceled');
+    let r = buildReport(s, t);
+    expect(row(r, ids[0])).toMatchObject({ deposit: 0, balance: -400000 });
+    expect(r.fund.deposits).toBe(2700000);
+    s = M.setExpenseStatus(s, expId, 'canceled');
+    r = buildReport(s, t);
+    expect(r.fund.spent).toBe(0);
+    expect(r.summary.total).toBe(900000);
+  });
+  it('هزینهٔ بیش از واریز، موجودی منفی می‌دهد و جمع‌ها درست می‌ماند', () => {
+    let { s, ids, t } = trip9();
+    s = M.savePayment(s, dep(t, ids[0], 100));
+    s = M.saveExpense(s, exp(t, FUND, 900, ids));
+    const r = buildReport(s, t);
+    expect(r.fund.balance).toBe(-800);
+    expect(r.people.reduce((a, p) => a + p.balance, 0)).toBe(-800);
+    expect(r.summary.remaining).toBe(800);
+  });
+  it('سفرها جدا و تغییر پرداخت‌کننده از فرد به کارت', () => {
+    let { s, ids, t } = full();
+    s = M.saveTrip(s, { name: 'دوم', destination: 'x', startDate: '2026-07-01' });
+    const t2 = s.trips[1].id;
+    s = M.addParticipants(s, t2, ids.slice(0, 2));
+    s = M.savePayment(s, dep(t2, ids[0], 7));
+    expect(buildReport(s, t).fund.deposits).toBe(3600000);
+    expect(buildReport(s, t2).fund.deposits).toBe(7);
+    const e = s.expenses[1];
+    s = M.saveExpense(s, { ...e, payerId: FUND, beneficiaryIds: ids });
+    const r = buildReport(s, t);
+    expect(r.fund.spent).toBe(3600000);
+    expect(row(r, ids[4]).paid).toBe(0);
+  });
+  it('اعتبارسنجی واریز', () => {
+    const { s, ids, t } = trip9();
+    expect(() => M.savePayment(s, dep(t, 'x', 5))).toThrow('طرفین');
+    expect(() => M.savePayment(s, { ...dep(t, ids[0], 0) })).toThrow('مبلغ');
+    expect(() => M.savePayment(s, { tripId: t, fromId: FUND, toId: FUND, amount: 5, date: '2026-06-01' })).toThrow('خود');
+    expect(() => M.setFundName(s, t, '  ')).toThrow();
+  });
+  it('خروجی HTML و PDF کارت را نشان می‌دهد', async () => {
+    const { s, t } = full();
+    const r = buildReport(s, t);
+    const html = reportHtml(r);
+    for (const x of ['کارت مادر', 'جمع واریزها', '۹۰۰٬۰۰۰ تومان', 'طلب ۵۰۰٬۰۰۰ تومان', 'بدهی ۴۰۰٬۰۰۰ تومان']) expect(html).toContain(x);
+    expect((await PDFDocument.load(await reportPdf(r, fonts))).getPageCount()).toBeGreaterThan(0);
+  });
+  it('سفر بدون کارت همان جدول ساده را دارد', () => {
+    const { state, tripId } = addSampleTrip(M.emptyState());
+    const html = reportHtml(buildReport(state, tripId));
+    expect(html).not.toContain('واریز به کارت');
   });
 });

@@ -3,7 +3,8 @@
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { money, jDate, jRange, jDateTime, toFa } from '../core/format.js';
-import { WEIGHT_RULE } from './data.js';
+import { WEIGHT_RULE, balanceLabel } from './data.js';
+import { FUND } from '../core/finance.js';
 import { STATUS } from '../core/model.js';
 
 const W = 595.28, H = 841.89, M = 36;
@@ -131,9 +132,25 @@ export async function reportPdf(r, fonts, now = Date.now()) {
       r.payments.map((p) => [jDate(p.date), p.from, p.to, money(p.amount), p.notes || '']));
   } else paragraph('پرداختی ثبت نشده است.');
 
+  if (r.fund.used) {
+    heading(r.fund.name);
+    table([{ title: 'جمع واریزها', w: 1 }, { title: 'هزینه از کارت', w: 1 }, { title: 'برگشت به افراد', w: 1 }, { title: 'موجودی کارت', w: 1, bold: true }],
+      [[money(r.fund.deposits), money(r.fund.spent), money(r.fund.refunds), `${r.fund.balance < 0 ? 'منفی ' : ''}${money(r.fund.balance)}`]]);
+    if (r.fund.tx.length) {
+      table([{ title: 'تاریخ', w: 1.3 }, { title: 'نام', w: 1.9 }, { title: 'نوع', w: 1.3 }, { title: 'مبلغ', w: 1.5, bold: true }, { title: 'توضیحات', w: 1.8 }],
+        r.fund.tx.map((x) => [jDate(x.date), x.toId === FUND ? x.from : x.to, x.toId === FUND ? 'واریز به کارت' : 'برگشت از کارت', money(x.amount), x.notes || '']));
+    }
+  }
+
   heading('سهم هر فرد');
-  table([{ title: 'نام', w: 3 }, { title: 'سهم', w: 2, bold: true }],
-    [...r.people.map((p) => [p.name, money(p.share)]), ['جمع', money(s.total)]]);
+  if (r.fund.used) {
+    table([{ title: 'نام', w: 2 }, { title: 'سهم', w: 1.4 }, { title: 'هزینهٔ پرداختی', w: 1.4 }, { title: 'واریز به کارت', w: 1.4 }, { title: 'مانده', w: 1.6, bold: true }],
+      r.people.map((x) => [x.name, money(x.share), money(x.paid), money(x.deposit), balanceLabel(x)]));
+    paragraph('مانده = هزینهٔ پرداختی + واریز به کارت − سهم، با احتساب پرداخت‌های ثبت‌شده بین افراد.');
+  } else {
+    table([{ title: 'نام', w: 3 }, { title: 'سهم', w: 2, bold: true }],
+      [...r.people.map((x) => [x.name, money(x.share)]), ['جمع', money(s.total)]]);
+  }
   paragraph(WEIGHT_RULE);
 
   const pages = doc.getPages();

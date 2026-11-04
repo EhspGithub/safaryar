@@ -148,6 +148,36 @@ await page.locator('.dialog .btn.danger').click(); await see('سفر حذف شد
 if ((await page.locator('.ticket.big').innerText()).includes('سفر نمونه مریوان')) throw new Error('سفر حذف نشد');
 ok('حذف سفر با تأیید');
 
+// کارت مادر: دو واریز، یک هزینه از کارت، یک هزینه از کارت شخصی
+await tap('سفرها'); await page.locator('.fab').click();
+await page.fill('[name=tripName]', 'سفر با کارت مادر'); await page.fill('[name=destination]', 'کردستان'); await tap('ساختن سفر');
+await page.getByRole('tab', { name: 'افراد' }).click(); await tap('افزودن فرد', false);
+for (const n of ['علی حسن‌پور', 'رضا احمدی', 'محسن محمدی']) await page.getByRole('checkbox', { name: n }).click();
+await tap('افزودن ۳ نفر', false); await page.locator('.sheet').waitFor({ state: 'detached' });
+await page.getByRole('tab', { name: 'کارت' }).click();
+const deposit = async (who, amt) => {
+  await page.waitForTimeout(400); await page.locator('[data-act=deposit]').click();
+  await page.selectOption('[name=fromId]', { label: who }); await page.fill('[name=payAmount]', amt);
+  await tap('ثبت واریز'); await page.locator('.sheet').waitFor({ state: 'detached' });
+};
+await deposit('علی حسن‌پور', '600000'); await deposit('رضا احمدی', '300000');
+if (!(await page.locator('[data-fund-balance]').innerText()).includes('۹۰۰٬۰۰۰')) throw new Error('موجودی کارت نادرست');
+await shot('23-fund'); ok('واریز به کارت و موجودی');
+await page.waitForTimeout(400); await btn('ثبت هزینه', false).first().click();
+await page.fill('[name=title]', 'اقامت'); await page.fill('[name=amount]', '600000'); await page.locator('[data-payer=fund]').click();
+await tap('ثبت و هزینه بعدی'); await see('هزینه ثبت شد'); await page.waitForTimeout(400);
+await page.fill('[name=title]', 'شام'); await page.fill('[name=amount]', '300000'); await page.locator('[data-payer="محسن"]').click();
+await tap('ثبت و بستن'); await page.locator('.sheet').waitFor({ state: 'detached' });
+await page.reload(); await see('سفر با کارت مادر');
+await tap('گزارش'); await page.selectOption('[name=reportTrip]', { label: 'سفر با کارت مادر' });
+const fundBal = (await page.locator('.person-bal').allInnerTexts()).join(' | ').replace(/\s+/g, ' ');
+for (const t of ['علی حسن‌پور ۳۰۰٬۰۰۰ ۰ ۶۰۰٬۰۰۰ طلب ۳۰۰٬۰۰۰', 'رضا احمدی ۳۰۰٬۰۰۰ ۰ ۳۰۰٬۰۰۰ تسویه', 'محسن محمدی ۳۰۰٬۰۰۰ ۳۰۰٬۰۰۰ ۰ تسویه']) if (!fundBal.includes(t)) throw new Error('مانده با کارت نادرست: ' + fundBal);
+if (!(await page.locator('[data-fund-balance]').innerText()).includes('۳۰۰٬۰۰۰')) throw new Error('موجودی پس از هزینه نادرست');
+ok('واریز از سهم کم شد و پس از اجرای مجدد ماند');
+await page.locator('.share-table').scrollIntoViewIfNeeded(); await shot('24-fund-report'); await noOverflow('گزارش کارت');
+const [fpdf] = await Promise.all([page.waitForEvent('download'), page.locator('[data-act=pdf]').click()]);
+await fpdf.saveAs(`${OUT}/fund-report.pdf`); ok('PDF سفر با کارت');
+
 for (const w of [320, 412]) { await page.setViewportSize({ width: w, height: 760 }); await noOverflow(`${w}px`); }
 if (errors.length) throw new Error('خطای کنسول: ' + errors.join('\n'));
 ok('بدون خطای کنسول');

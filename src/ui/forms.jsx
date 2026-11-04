@@ -2,7 +2,7 @@ import { h } from 'preact';
 import { useState, useRef, useMemo } from 'preact/hooks';
 import { useApp, Sheet, Field, Text, Area, Select, MoneyInput, Stepper, Check2, Chip, DateField, useOnce, useErrors, Empty } from './kit.jsx';
 import * as M from '../core/model.js';
-import { splitAmount } from '../core/finance.js';
+import { splitAmount, FUND } from '../core/finance.js';
 import { fullName, isoToday, money, num, norm, toFa, jDate, jDateTime } from '../core/format.js';
 import { Search, Users, Package } from 'lucide-preact';
 
@@ -160,7 +160,7 @@ export function ExpenseForm({ id, tripId, onClose }) {
     const n = Number(f.amount);
     return Number.isSafeInteger(n) && n > 0 && weights.length ? splitAmount(n, weights) : {};
   }, [f.amount, weights.map((w) => w.personId + w.weight).join()]);
-  const payers = shown.some((m) => m.personId === f.payerId) || !old ? shown : [...shown, { personId: old.payerId, person: state.people.find((p) => p.id === old.payerId) }];
+  const payers = f.payerId === FUND || shown.some((m) => m.personId === f.payerId) || !old ? shown : [...shown, { personId: old.payerId, person: state.people.find((p) => p.id === old.payerId) }];
   const categories = state.categories.filter((c) => c.active || c.id === f.categoryId);
 
   const save = (again) => e.guard(() => {
@@ -193,7 +193,7 @@ export function ExpenseForm({ id, tripId, onClose }) {
         <div class="callout"><p>این سفر هنوز شرکت‌کننده ندارد.</p><button class="btn small" onClick={() => open('participants', { tripId: f.tripId })}>افزودن فرد به سفر</button></div>
       ) : <>
         <Field label="چه کسی پرداخت کرده؟" id="payerId" error={e.of('payerId')}>
-          <div class="chips">{payers.map((m) => <Chip key={m.personId} on={f.payerId === m.personId} data-payer={m.person?.firstName} onClick={() => set('payerId')(m.personId)}>{fullName(m.person)}</Chip>)}</div>
+          <div class="chips"><Chip on={f.payerId === FUND} data-payer="fund" onClick={() => set('payerId')(FUND)}>{M.fundName(trip)}</Chip>{payers.map((m) => <Chip key={m.personId} on={f.payerId === m.personId} data-payer={m.person?.firstName} onClick={() => set('payerId')(m.personId)}>{fullName(m.person)}</Chip>)}</div>
         </Field>
         <Field label="این هزینه مربوط به چه افرادی است؟" id="beneficiaries" error={e.of('beneficiaries')}>
           <div class="seg" role="radiogroup">
@@ -224,7 +224,7 @@ export function ExpenseView({ id, onClose }) {
   const { state, act, toast, open } = useApp();
   const x = state.expenses.find((e) => e.id === id);
   if (!x) return null;
-  const name = (pid) => fullName(state.people.find((p) => p.id === pid));
+  const name = (pid) => (pid === FUND ? M.fundName(state.trips.find((t) => t.id === x.tripId)) : fullName(state.people.find((p) => p.id === pid)));
   const shares = splitAmount(x.amount, x.beneficiaries);
   const canceled = x.status === 'canceled';
   const toggle = () => {
@@ -251,30 +251,38 @@ export function ExpenseView({ id, onClose }) {
   );
 }
 
-export function PaymentForm({ id, tripId, fromId, toId, amount, onClose }) {
+export function PaymentForm({ id, tripId, fromId, toId, amount, fund, onClose }) {
   const { state, act, toast, open } = useApp();
   const old = state.payments.find((p) => p.id === id);
   const tid = old?.tripId || tripId;
   const trip = state.trips.find((t) => t.id === tid);
-  const [f, setF] = useState(old ? { ...old } : { tripId: tid, fromId: fromId || '', toId: toId || '', amount: amount || '', date: isoToday(), notes: '' });
+  // fund: «in» واریز فرد به کارت، «out» برگشت از کارت به فرد
+  const mode = old ? (old.toId === FUND ? 'in' : old.fromId === FUND ? 'out' : null) : fund || null;
+  const [f, setF] = useState(old ? { ...old } : { tripId: tid, fromId: mode === 'out' ? FUND : fromId || '', toId: mode === 'in' ? FUND : toId || '', amount: amount || '', date: isoToday(), notes: '' });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const e = useErrors(); const once = useOnce();
   const list = trip.participants.map((p) => ({ ...p, person: state.people.find((x) => x.id === p.personId) }));
+  const cardName = M.fundName(trip);
+  const verb = mode === 'in' ? 'واریز' : mode === 'out' ? 'برگشت' : 'پرداخت';
   const commit = () => e.guard(() => {
     act((s) => M.savePayment(s, { ...f, amount: Number(f.amount) }));
-    toast(old ? 'تغییرات پرداخت ذخیره شد' : 'پرداخت ثبت شد'); onClose();
+    toast(old ? `تغییرات ${verb} ذخیره شد` : `${verb} ثبت شد`); onClose();
   });
   const submit = once(() => {
     if (!old && M.findDuplicatePayment(state, { ...f, amount: Number(f.amount) })) {
-      open('confirm', { title: 'پرداخت مشابهی ثبت شده است', body: `همین مبلغ در همین تاریخ بین این دو نفر قبلاً ثبت شده. اگر پرداخت جداگانه‌ای است، ثبت را ادامه دهید.`, action: 'ثبت دوباره', onYes: commit });
+      open('confirm', { title: `${verb} مشابهی ثبت شده است`, body: `همین مبلغ در همین تاریخ قبلاً ثبت شده. اگر ${verb} جداگانه‌ای است، ثبت را ادامه دهید.`, action: 'ثبت دوباره', onYes: commit });
     } else commit();
   });
+  const personSelect = (label, key, name) => (
+    <Field label={label} id={key} error={e.of(key)}><Select name={name} value={f[key]} onChange={set(key)}><option value="">انتخاب کنید</option>{list.map((m) => <option value={m.personId}>{fullName(m.person)}</option>)}</Select></Field>
+  );
+  const title = mode === 'in' ? `واریز به ${cardName}` : mode === 'out' ? `برگشت از ${cardName}` : old ? 'ویرایش پرداخت' : 'ثبت پرداخت واقعی';
   return (
-    <Sheet title={old ? 'ویرایش پرداخت' : 'ثبت پرداخت واقعی'} onClose={onClose} footer={<button class="btn primary wide" onClick={submit}>{old ? 'ذخیره تغییرات' : 'ثبت پرداخت'}</button>}>
-      <p class="note">پرداخت تسویه هزینهٔ سفر حساب نمی‌شود و فقط مانده‌ها را تغییر می‌دهد.</p>
-      <Field label="پرداخت‌کننده" id="fromId" error={e.of('fromId')}><Select name="fromId" value={f.fromId} onChange={set('fromId')}><option value="">انتخاب کنید</option>{list.map((m) => <option value={m.personId}>{fullName(m.person)}</option>)}</Select></Field>
-      <Field label="دریافت‌کننده" id="toId" error={e.of('toId')}><Select name="toId" value={f.toId} onChange={set('toId')}><option value="">انتخاب کنید</option>{list.map((m) => <option value={m.personId}>{fullName(m.person)}</option>)}</Select></Field>
-      <Field label="مبلغ" id="amount" error={e.of('amount')} hint="برای پرداخت جزئی، مبلغ را کمتر کنید."><MoneyInput name="payAmount" value={f.amount} onChange={set('amount')} /></Field>
+    <Sheet title={title} onClose={onClose} footer={<button class="btn primary wide" onClick={submit}>{old ? 'ذخیره تغییرات' : `ثبت ${verb}`}</button>}>
+      <p class="note">{mode === 'in' ? 'این مبلغ هزینه نیست و از سهم نهایی همین فرد کم می‌شود.' : mode === 'out' ? 'پولی که از کارت به این فرد برگشته است؛ طلب او را کم می‌کند.' : 'پرداخت تسویه هزینهٔ سفر حساب نمی‌شود و فقط مانده‌ها را تغییر می‌دهد.'}</p>
+      {mode !== 'out' && personSelect(mode === 'in' ? 'واریزکننده' : 'پرداخت‌کننده', 'fromId', 'fromId')}
+      {mode !== 'in' && personSelect('دریافت‌کننده', 'toId', 'toId')}
+      <Field label="مبلغ" id="amount" error={e.of('amount')} hint={mode ? undefined : 'برای پرداخت جزئی، مبلغ را کمتر کنید.'}><MoneyInput name="payAmount" value={f.amount} onChange={set('amount')} /></Field>
       <Field label="تاریخ" id="date" error={e.of('date')}><DateField value={f.date} onChange={set('date')} /></Field>
       <Field label="توضیحات (اختیاری)" id="notes"><Area value={f.notes} onInput={set('notes')} /></Field>
     </Sheet>

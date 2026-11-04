@@ -1,7 +1,8 @@
 import { h } from 'preact';
 import { useApp } from './kit.jsx';
 import { money, num, toFa, jRange, jShort } from '../core/format.js';
-import { STATUS, tripExpenses } from '../core/model.js';
+import { STATUS, tripExpenses, fundName } from '../core/model.js';
+import { FUND } from '../core/finance.js';
 
 export function tripTotal(state, id) {
   return tripExpenses(state, id).reduce((s, e) => (e.status === 'canceled' ? s : s + e.amount), 0);
@@ -34,18 +35,20 @@ function compactMoney(n) {
 }
 export const fullMoney = money;
 
-/** جدول فشردهٔ سهم افراد */
+/** جدول فشردهٔ سهم افراد؛ ستون واریز فقط وقتی می‌آید که سفر از کارت مشترک استفاده کند. */
 export function PeopleBalances({ report }) {
+  const fund = report.fund.tx.length > 0;
   return (
-    <div class="share-table" role="table" aria-label="سهم افراد">
+    <div class={`share-table${fund ? ' with-fund' : ''}`} role="table" aria-label="سهم افراد">
       <div class="st-row st-head" role="row">
-        <span role="columnheader">نام</span><span role="columnheader">سهم</span><span role="columnheader">پرداخت</span><span role="columnheader">مانده</span>
+        <span role="columnheader">نام</span><span role="columnheader">سهم</span><span role="columnheader">پرداخت</span>{fund && <span role="columnheader">واریز</span>}<span role="columnheader">مانده</span>
       </div>
       {report.people.map((p) => (
         <div key={p.id} class="st-row person-bal" role="row">
           <span class="st-name" role="cell">{p.name}{p.weight > 1 && <small> ({toFa(p.weight)} سهم)</small>}{p.left && <small> خارج‌شده</small>}</span>
           <span role="cell">{num(p.share)}</span>
           <span role="cell">{num(p.paid)}</span>
+          {fund && <span role="cell">{num(p.deposit)}</span>}
           <span class={`st-bal ${p.status}`} role="cell">{p.status === 'settled' ? 'تسویه' : `${p.status === 'creditor' ? 'طلب' : 'بدهی'} ${num(p.balance)}`}</span>
         </div>
       ))}
@@ -76,7 +79,7 @@ export function ExpenseRoad({ expenses, showTrip }) {
                 <span class="exp-amount">{num(e.amount)}</span>
               </span>
               <span class="exp-sub">
-                {person(e.payerId)?.firstName} پرداخت کرد، برای {toFa(e.beneficiaries.length)} نفر؛ {cat(e.categoryId)}
+                {e.payerId === FUND ? `از ${fundName(state.trips.find((t) => t.id === e.tripId))} پرداخت شد` : `${person(e.payerId)?.firstName} پرداخت کرد`}، برای {toFa(e.beneficiaries.length)} نفر؛ {cat(e.categoryId)}
                 {showTrip && `؛ ${state.trips.find((t) => t.id === e.tripId)?.name || ''}`}
               </span>
               {e.status === 'canceled' && <span class="exp-flag">لغوشده</span>}

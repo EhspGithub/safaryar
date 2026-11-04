@@ -41,13 +41,28 @@ function browserDownload(name, bytes, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-/** فایل را در پوشهٔ Documents/Safaryar گوشی ذخیره می‌کند. متن نتیجه برای نمایش به کاربر است. */
-export async function saveFile(name, data, mime) {
+const pad = (n) => String(n).padStart(2, '0');
+/** نام یکتا: اندروید اجازهٔ بازنویسی فایلی را که نصب قبلی برنامه ساخته نمی‌دهد. */
+function uniqueName(name, now = new Date()) {
+  const i = name.lastIndexOf('.');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return `${name.slice(0, i)}-${stamp}${name.slice(i)}`;
+}
+
+/** فایل را در Documents/Safaryar ذخیره می‌کند؛ اگر گوشی اجازه ندهد، منوی اشتراک باز می‌شود تا فایل از دست نرود. */
+export async function saveFile(name, data, mime, title = name) {
   const bytes = asBytes(data);
-  if (!isNative()) { browserDownload(name, bytes, mime); return `${name} دانلود شد`; }
+  const file = uniqueName(name);
+  if (!isNative()) { browserDownload(file, bytes, mime); return `${file} دانلود شد`; }
   await Filesystem.requestPermissions().catch(() => {});
-  await Filesystem.writeFile({ path: `Safaryar/${name}`, directory: Directory.Documents, data: toBase64(bytes), recursive: true });
-  return `در پوشهٔ Documents/Safaryar ذخیره شد`;
+  try {
+    await Filesystem.writeFile({ path: `Safaryar/${file}`, directory: Directory.Documents, data: toBase64(bytes), recursive: true });
+    return `در پوشهٔ Documents/Safaryar ذخیره شد: ${file}`;
+  } catch (first) {
+    console.error('saveFile', first);
+    await shareFile(file, bytes, mime, title);
+    return 'گوشی اجازهٔ ذخیره در پوشه را نداد؛ فایل از راه منوی اشتراک فرستاده شد';
+  }
 }
 
 export async function shareFile(name, data, mime, title) {

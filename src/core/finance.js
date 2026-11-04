@@ -4,6 +4,8 @@
 export const MAX_AMOUNT = 1_000_000_000_000; // سقف یک مبلغ؛ حاصل‌ضرب با وزن در محدودهٔ عدد صحیح امن می‌ماند.
 export const MAX_WEIGHT = 1000;
 const EXACT_SETTLE_LIMIT = 14;
+/** شناسهٔ حساب مشترک سفر (کارت مادر). در دفتر مثل یک طرف حساب رفتار می‌کند، پس جمع ترازها همیشه صفر می‌ماند. */
+export const FUND = '__fund__';
 
 const byId = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 

@@ -1,9 +1,11 @@
 // مدل داده و عملیات. هر عملیات یک وضعیت جدید می‌سازد یا خطای قابل‌فهم می‌دهد،
 // بنابراین عملیات ناقص هرگز به دادهٔ ذخیره‌شده نمی‌رسد.
-import { MAX_AMOUNT, MAX_WEIGHT } from './finance.js';
+import { MAX_AMOUNT, MAX_WEIGHT, FUND } from './finance.js';
 import { norm, isoToday } from './format.js';
 
 export const SCHEMA_VERSION = 1;
+export const DEFAULT_FUND_NAME = 'کارت مادر';
+export const fundName = (trip) => trip?.fundName || DEFAULT_FUND_NAME;
 export const STATUS = { planned: 'برنامه‌ریزی‌شده', active: 'در حال انجام', done: 'پایان‌یافته', canceled: 'لغوشده' };
 const CATS = ['خوراکی و نوشیدنی','حمل‌ونقل و کرایه','اقامت و اجاره','تجهیزات و لوازم','تفریح و ورودی اماکن','سوخت و خودرو','خریدهای عمومی','سایر هزینه‌ها'];
 export const STARTER_ITEMS = [['چادر',1],['زیرانداز',2],['چراغ',2],['جعبه کمک‌های اولیه',1],['آب معدنی',12],['لیوان',6],['ظروف غذا',6],['وسایل پخت‌وپز',1],
@@ -119,6 +121,10 @@ export function saveTrip(s, input, now = Date.now()) {
   }
   return { ...s, trips: [...s.trips, { id: input.newId || newId('t'), ...data, status: 'planned', participants: [], items: [], createdAt: now }] };
 }
+export function setFundName(s, tripId, name) {
+  const fundNameValue = req(name, 'نام کارت را وارد کنید', 'fundName');
+  return { ...s, trips: s.trips.map((t) => (t.id === tripId ? { ...t, fundName: fundNameValue } : t)) };
+}
 export function setTripStatus(s, id, status) {
   if (!STATUS[status]) fail('وضعیت نامعتبر است');
   return { ...s, trips: s.trips.map((t) => (t.id === id ? { ...t, status } : t)) };
@@ -214,7 +220,7 @@ export function saveExpense(s, input, now = Date.now()) {
   const isMember = (id) => t.participants.some((p) => p.personId === id && !p.left);
   const wasIn = (id) => old && (old.payerId === id || old.beneficiaries.some((b) => b.personId === id));
   if (!input.payerId) fail('پرداخت‌کننده را انتخاب کنید', 'payerId');
-  if (!isMember(input.payerId) && !wasIn(input.payerId)) fail('پرداخت‌کننده باید از شرکت‌کنندگان سفر باشد', 'payerId');
+  if (input.payerId !== FUND && !isMember(input.payerId) && !wasIn(input.payerId)) fail('پرداخت‌کننده باید از شرکت‌کنندگان سفر باشد', 'payerId');
   const ids = [...new Set(input.beneficiaryIds || [])];
   if (!ids.length) fail('دست‌کم یک نفر را برای این هزینه انتخاب کنید', 'beneficiaries');
   const beneficiaries = ids.map((personId) => {
@@ -240,7 +246,7 @@ export function savePayment(s, input, now = Date.now()) {
   if (!input.fromId) fail('پرداخت‌کننده را انتخاب کنید', 'fromId');
   if (!input.toId) fail('دریافت‌کننده را انتخاب کنید', 'toId');
   if (input.fromId === input.toId) fail('پرداخت به خود ممکن نیست', 'toId');
-  const inTrip = (id) => t.participants.some((p) => p.personId === id);
+  const inTrip = (id) => id === FUND || t.participants.some((p) => p.personId === id);
   if (!inTrip(input.fromId) || !inTrip(input.toId)) fail('طرفین پرداخت باید از شرکت‌کنندگان سفر باشند');
   const amount = amountOf(input.amount);
   if (!input.date) fail('تاریخ پرداخت را انتخاب کنید', 'date');

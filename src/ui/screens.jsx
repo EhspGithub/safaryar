@@ -1,9 +1,10 @@
 import { h } from 'preact';
 import { useState, useMemo, useRef } from 'preact/hooks';
-import { Plus, Search, Users, Package, ReceiptText as Receipt, FileText, Map as MapIcon, ChevronLeft, Trash2, Share2, Download, Pencil, Archive, Upload, Tag, Settings as Gear, Route, Check } from 'lucide-preact';
+import { Plus, Search, Users, Package, ReceiptText as Receipt, FileText, Map as MapIcon, ChevronLeft, Trash2, Share2, Download, Pencil, Archive, Upload, Tag, Settings as Gear, Route } from 'lucide-preact';
 import { useApp, Empty, Check2, Stepper, Select, Chip, DateField, Field, Text, Balance, useOnce } from './kit.jsx';
 import { Ticket, tripTotal, PeopleBalances, ExpenseRoad } from './shared.jsx';
 import * as M from '../core/model.js';
+import { FUND } from '../core/finance.js';
 import { buildReport, WEIGHT_RULE } from '../report/data.js';
 import { reportHtml } from '../report/html.js';
 import { saveFile, shareFile } from '../core/platform.js';
@@ -74,7 +75,7 @@ export function Trips() {
   );
 }
 
-const TABS = [['people', 'افراد'], ['items', 'وسایل'], ['expenses', 'هزینه‌ها'], ['settle', 'تسویه']];
+const TABS = [['people', 'افراد'], ['items', 'وسایل'], ['expenses', 'هزینه‌ها'], ['fund', 'کارت'], ['settle', 'تسویه']];
 export function TripDetail({ id }) {
   const { state, act, open, go, toast, leaveTrip } = useApp();
   const [tab, setTab] = useState('expenses');
@@ -109,9 +110,11 @@ export function TripDetail({ id }) {
       {tab === 'people' && <TripPeople trip={trip} />}
       {tab === 'items' && <TripItems trip={trip} />}
       {tab === 'expenses' && (expenses.length ? <ExpenseRoad expenses={expenses} /> : <Empty icon={Receipt} title="هزینه‌ای ثبت نشده" body={trip.participants.length ? 'اولین خرج سفر را ثبت کنید.' : 'اول همسفرها را اضافه کنید.'} action={trip.participants.length ? (canceled ? null : 'ثبت هزینه') : 'افزودن فرد به سفر'} onAction={() => (trip.participants.length ? open('expense', { tripId: id }) : open('participants', { tripId: id }))} />)}
+      {tab === 'fund' && <FundSection report={report} tripId={id} editable />}
       {tab === 'settle' && <>
         <h2 class="sec">سهم افراد</h2>
         <PeopleBalances report={report} />
+        {report.fund.used && <FundNote fund={report.fund} />}
         <PaymentsList report={report} tripId={id} />
       </>}
       <button class="btn danger-ghost wide del-trip" onClick={() => {
@@ -169,9 +172,56 @@ function TripItems({ trip }) {
     </ul>
   </>;
 }
+const FundNote = ({ fund }) => (
+  <p class={`fund-note${fund.balance < 0 ? ' neg' : ''}`}>
+    {fund.balance === 0 && `موجودی ${fund.name} صفر است.`}
+    {fund.balance > 0 && `${money(fund.balance)} در ${fund.name} مانده است؛ طلب افراد از همین موجودی برمی‌گردد.`}
+    {fund.balance < 0 && `هزینه‌های ${fund.name} ${money(fund.balance)} بیشتر از واریزهاست. اگر کسی این مبلغ را از جیب داده، او را پرداخت‌کنندهٔ آن هزینه کنید.`}
+  </p>
+);
+/** کارت مشترک سفر: واریز افراد، هزینه از کارت و موجودی */
+function FundSection({ report, tripId, editable }) {
+  const { act, open, toast } = useApp();
+  const { fund } = report;
+  const [name, setName] = useState(fund.name);
+  return <>
+    {editable && <Field label="نام کارت مشترک این سفر"><Text name="fundName" value={name} onInput={setName} onBlur={() => {
+      if (name.trim() && name.trim() !== fund.name) { act((s) => M.setFundName(s, tripId, name)); toast('نام کارت ذخیره شد'); } else setName(fund.name);
+    }} /></Field>}
+    <div class="fund-card">
+      <p class="fund-label">موجودی {fund.name}</p>
+      <p class="fund-balance" data-fund-balance>{fund.balance < 0 ? 'منفی ' : ''}{money(fund.balance)}</p>
+      <dl class="mini">
+        <div><dt>واریزها</dt><dd>{num(fund.deposits)}</dd></div>
+        <div><dt>هزینه از کارت</dt><dd>{num(fund.spent)}</dd></div>
+        <div><dt>برگشت به افراد</dt><dd>{num(fund.refunds)}</dd></div>
+      </dl>
+    </div>
+    <div class="foot-row">
+      <button class="btn grow" data-act="deposit" onClick={() => open('payment', { tripId, fund: 'in' })}><Plus size={18} /> ثبت واریز</button>
+      <button class="btn ghost grow" data-act="refund" onClick={() => open('payment', { tripId, fund: 'out' })}>برگشت از کارت</button>
+    </div>
+    {fund.used && <FundNote fund={fund} />}
+    {fund.tx.length === 0 && <p class="note">وقتی یکی از همسفرها به این کارت پول می‌ریزد، واریزش را ثبت کنید تا از سهمش کم شود. هزینه‌ای را که با این کارت پرداخت شده، با انتخاب «{fund.name}» به‌عنوان پرداخت‌کننده ثبت کنید.</p>}
+    <ul class="rows">
+      {fund.tx.map((p) => {
+        const incoming = p.toId === FUND;
+        return (
+          <li key={p.id} class="part-row">
+            <div class="grow"><strong>{incoming ? p.from : p.to}</strong><small class="muted block">{incoming ? 'واریز به کارت' : 'برگشت از کارت'}؛ {jDate(p.date)}{p.notes ? `؛ ${p.notes}` : ''}</small></div>
+            <b>{num(p.amount)}</b>
+            <button class="icon-btn" aria-label="ویرایش" onClick={() => open('payment', { id: p.id })}><Pencil size={17} /></button>
+            <button class="icon-btn" aria-label="لغو" onClick={() => open('confirm', { title: 'این مورد لغو شود؟', body: 'موجودی کارت و مانده افراد دوباره محاسبه می‌شود.', action: 'لغو', danger: true, onYes: () => act((s) => M.setPaymentStatus(s, p.id, 'canceled')) })}><Trash2 size={17} /></button>
+          </li>
+        );
+      })}
+    </ul>
+  </>;
+}
+
 function PaymentsList({ report, tripId }) {
   const { act, open, state } = useApp();
-  const canceled = state.payments.filter((p) => p.tripId === tripId && p.status === 'canceled');
+  const canceled = state.payments.filter((p) => p.tripId === tripId && p.status === 'canceled' && p.fromId !== FUND && p.toId !== FUND);
   return <>
     <div class="row-between sec-row"><h2 class="sec">پرداخت‌های ثبت‌شده</h2><button class="btn small" onClick={() => open('payment', { tripId })}><Plus size={16} /> ثبت پرداخت</button></div>
     {report.payments.length === 0 && <p class="note">هنوز پرداخت واقعی ثبت نشده است.</p>}
@@ -241,7 +291,7 @@ export function PersonDetail({ id }) {
           return (
             <li key={t.id}><button class="link-row col" onClick={() => go('trip', { id: t.id })}>
               <span class="row-top"><strong>{t.name}</strong><Balance value={r?.balance || 0} /></span>
-              <small class="muted">{jShort(t.startDate)}؛ سهم {num(r?.share || 0)}، پرداخت هزینه {num(r?.paid || 0)}، تسویه {num((r?.sent || 0) + (r?.received || 0))}</small>
+              <small class="muted">{jShort(t.startDate)}؛ سهم {num(r?.share || 0)}، پرداخت هزینه {num(r?.paid || 0)}، واریز به کارت {num(r?.deposit || 0)}</small>
             </button></li>
           );
         })}
@@ -301,7 +351,7 @@ export function Expenses({ tripId: initial }) {
       </div>
       {more && <div class="filter-more">
         <Select aria-label="فیلتر دسته" value={f.categoryId} onChange={set('categoryId')}><option value="">همه دسته‌ها</option>{state.categories.map((c) => <option value={c.id}>{c.name}</option>)}</Select>
-        <Select aria-label="فیلتر پرداخت‌کننده" value={f.payerId} onChange={set('payerId')}><option value="">همه پرداخت‌کننده‌ها</option>{state.people.map((p) => <option value={p.id}>{fullName(p)}</option>)}</Select>
+        <Select aria-label="فیلتر پرداخت‌کننده" value={f.payerId} onChange={set('payerId')}><option value="">همه پرداخت‌کننده‌ها</option><option value={FUND}>کارت مشترک</option>{state.people.map((p) => <option value={p.id}>{fullName(p)}</option>)}</Select>
         <div class="two"><DateField value={f.from} onChange={set('from')} clearable placeholder="از تاریخ" /><DateField value={f.to} onChange={set('to')} clearable placeholder="تا تاریخ" /></div>
         <Chip on={f.canceled} onClick={() => set('canceled')(!f.canceled)}>نمایش لغوشده‌ها</Chip>
       </div>}
@@ -358,13 +408,16 @@ export function Report({ tripId: initial }) {
         </dl>
       </div>
       <div class="exports">
-        <button class="btn primary" disabled={!!busy} data-act="pdf" onClick={run('pdf', async () => saveFile(`گزارش-${safeName}.pdf`, await makePdf(), 'application/pdf'))}><Download size={18} /> {label('pdf', 'دریافت PDF')}</button>
+        <button class="btn primary" disabled={!!busy} data-act="pdf" onClick={run('pdf', async () => saveFile(`گزارش-${safeName}.pdf`, await makePdf(), 'application/pdf', `گزارش مالی ${r.trip.name}`))}><Download size={18} /> {label('pdf', 'دریافت PDF')}</button>
         <button class="btn ghost" disabled={!!busy} onClick={run('share', async () => shareFile(`گزارش-${safeName}.pdf`, await makePdf(), 'application/pdf', `گزارش مالی ${r.trip.name}`))}><Share2 size={18} /> {label('share', 'اشتراک PDF')}</button>
-        <button class="btn ghost" disabled={!!busy} data-act="html" onClick={run('html', async () => saveFile(`گزارش-${safeName}.html`, reportHtml(r), 'text/html'))}><FileText size={18} /> {label('html', 'گزارش HTML')}</button>
+        <button class="btn ghost" disabled={!!busy} data-act="html" onClick={run('html', async () => saveFile(`گزارش-${safeName}.html`, reportHtml(r), 'text/html', `گزارش مالی ${r.trip.name}`))}><FileText size={18} /> {label('html', 'گزارش HTML')}</button>
       </div>
       <h2 class="sec">سهم افراد</h2>
       <PeopleBalances report={r} />
-      <p class="field-hint">{WEIGHT_RULE} مانده با احتساب پرداخت‌های ثبت‌شده است.</p>
+      <p class="field-hint">{WEIGHT_RULE} مانده با احتساب {r.fund.used ? 'واریز به کارت و ' : ''}پرداخت‌های ثبت‌شده است.</p>
+      {r.fund.used && <FundNote fund={r.fund} />}
+      <h2 class="sec">{r.fund.name}</h2>
+      <FundSection report={r} tripId={tripId} />
       <PaymentsList report={r} tripId={tripId} />
       <h2 class="sec">جزئیات هزینه‌ها</h2>
       {r.expenses.length === 0 ? <p class="note">این سفر هنوز هزینه‌ای ندارد.</p> : <>
@@ -409,12 +462,11 @@ export function Settings() {
   const fileRef = useRef();
   const [name, setName] = useState('');
   const once = useOnce();
-  const stamp = isoToday();
   const backup = async (share) => {
     const text = JSON.stringify({ ...state, exportedAt: Date.now() }, null, 1);
-    const file = `safaryar-backup-${stamp}.json`;
+    const file = 'safaryar-backup.json';
     try {
-      const m = share ? await shareFile(file, text, 'application/json', 'پشتیبان سفریار') : await saveFile(file, text, 'application/json');
+      const m = share ? await shareFile(file, text, 'application/json', 'پشتیبان سفریار') : await saveFile(file, text, 'application/json', 'پشتیبان سفریار');
       if (m) toast(m);
     } catch (e) { if (!/cancel/i.test(e?.message || '')) toast(`پشتیبان ساخته نشد: ${e?.message || ''}`, 'error'); }
   };
@@ -435,7 +487,7 @@ export function Settings() {
         <button class="btn primary" onClick={() => backup(false)}><Archive size={18} /> ذخیره پشتیبان</button>
         <button class="btn ghost" onClick={() => backup(true)}><Share2 size={18} /> ارسال پشتیبان</button>
         <button class="btn ghost" onClick={() => fileRef.current.click()}><Upload size={18} /> بازیابی پشتیبان</button>
-        <input ref={fileRef} data-restore type="file" accept=".json,application/json" hidden onChange={restore} />
+        <input ref={fileRef} data-restore type="file" hidden onChange={restore} />
       </div>
       <h2 class="sec">دسته‌بندی هزینه‌ها</h2>
       <p class="field-hint">دسته‌بندی فقط برای گزارش است و سهم کسی را تغییر نمی‌دهد.</p>

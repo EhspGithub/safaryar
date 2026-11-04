@@ -1,5 +1,6 @@
 import { money, num, jDate, jRange, jDateTime, toFa } from '../core/format.js';
-import { WEIGHT_RULE } from './data.js';
+import { WEIGHT_RULE, balanceLabel } from './data.js';
+import { FUND } from '../core/finance.js';
 import { STATUS } from '../core/model.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,8 +29,14 @@ ${r.expenses.length ? `<div class="wrap"><table><thead><tr><th>ردیف</th><th>
 ${r.canceledCount ? `<p class="small">${toFa(r.canceledCount)} هزینهٔ لغوشده در این گزارش حساب نشده است.</p>` : ''}
 <h2>پرداخت‌های ثبت‌شده</h2>
 ${r.payments.length ? `<div class="wrap"><table><thead><tr><th>تاریخ</th><th>پرداخت‌کننده</th><th>دریافت‌کننده</th><th>مبلغ</th><th>توضیحات</th></tr></thead><tbody>${r.payments.map((p) => `<tr><td class="num">${jDate(p.date)}</td><td>${esc(p.from)}</td><td>${esc(p.to)}</td><td class="num">${money(p.amount)}</td><td>${esc(p.notes)}</td></tr>`).join('')}</tbody></table></div>` : '<p>پرداختی ثبت نشده است.</p>'}
+${r.fund.used ? `<h2>${esc(r.fund.name)}</h2>
+<div class="sum"><div>جمع واریزها<b>${money(r.fund.deposits)}</b></div><div>هزینه از کارت<b>${money(r.fund.spent)}</b></div><div>برگشت به افراد<b>${money(r.fund.refunds)}</b></div><div>موجودی کارت<b>${r.fund.balance < 0 ? 'منفی ' : ''}${money(r.fund.balance)}</b></div></div>
+${r.fund.tx.length ? `<div class="wrap"><table><thead><tr><th>تاریخ</th><th>نام</th><th>نوع</th><th>مبلغ</th><th>توضیحات</th></tr></thead><tbody>${r.fund.tx.map((p) => `<tr><td class="num">${jDate(p.date)}</td><td>${esc(p.toId === FUND ? p.from : p.to)}</td><td>${p.toId === FUND ? 'واریز به کارت' : 'برگشت از کارت'}</td><td class="num">${money(p.amount)}</td><td>${esc(p.notes)}</td></tr>`).join('')}</tbody></table></div>` : ''}` : ''}
 <h2>سهم هر فرد</h2>
-<div class="wrap"><table><thead><tr><th>نام</th><th>سهم</th></tr></thead><tbody>${r.people.map((p) => `<tr><td>${esc(p.name)}</td><td class="num">${money(p.share)}</td></tr>`).join('')}</tbody><tfoot><tr><th>جمع</th><th class="num">${money(s.total)}</th></tr></tfoot></table></div>
+${r.fund.used
+  ? `<div class="wrap"><table><thead><tr><th>نام</th><th>سهم</th><th>هزینهٔ پرداختی</th><th>واریز به کارت</th><th>مانده</th></tr></thead><tbody>${r.people.map((p) => `<tr><td>${esc(p.name)}</td><td class="num">${money(p.share)}</td><td class="num">${money(p.paid)}</td><td class="num">${money(p.deposit)}</td><td class="num"><b>${balanceLabel(p)}</b></td></tr>`).join('')}</tbody></table></div>
+<p class="small">مانده = هزینهٔ پرداختی + واریز به کارت − سهم، با احتساب پرداخت‌های ثبت‌شده بین افراد.</p>`
+  : `<div class="wrap"><table><thead><tr><th>نام</th><th>سهم</th></tr></thead><tbody>${r.people.map((p) => `<tr><td>${esc(p.name)}</td><td class="num">${money(p.share)}</td></tr>`).join('')}</tbody><tfoot><tr><th>جمع</th><th class="num">${money(s.total)}</th></tr></tfoot></table></div>`}
 <p class="small">${WEIGHT_RULE}</p>
 <p class="small" style="margin-top:24px">تهیه‌شده با سفریار، ${jDateTime(now)}</p>
 </body></html>`;
